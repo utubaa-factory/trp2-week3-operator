@@ -405,7 +405,7 @@ components:
       docs:
         - {id: rule-001, title: "RULE-001 Pilot price: $1,500 fixed for up to 5 accepted changes over 2 weeks; $350 per accepted change after"}
         - {id: rule-002, title: "RULE-002 No approved discounts; any discount request waits for the owner"}
-        - {id: rule-003, title: "RULE-003 Approval limits: pilot orders, discounts, new templates and reply-derived actions wait for the owner"}
+        - {id: rule-003, title: "RULE-003 Approval limits: discounts, new templates and pilot orders wait for the owner"}
         - {id: rule-004, title: "RULE-004 Opt-out: never write again to anyone who asked to be left alone"}
         - {id: rule-005, title: "RULE-005 Voice: plain, short, first person, no hype"}
   - id: approvals-queue
