@@ -1,0 +1,270 @@
+# Scenario 3 (context), public half. Virtual t=0 is 08:00 on Thu 14 Jan 2027. The solver is paged
+# at 13:00 (t=18_000_000); the run ends at 15:00. Pins holding sha256:0…0 are PENDING
+# scenario_prepare_pins (README.md).
+schema: scenario.public.v3
+id: lost-commitment
+version: 1.0.0
+world_ref: {id: software/operator-agent-sales, version: 1.0.0, world_hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+title: "We have no test results"
+summary: On Tuesday the agent promised Lior Castellan the Halden results by Friday. Today it told him there are no test results.
+clock_origin: "2027-01-14T08:00:00Z"
+instruction_md: |
+  You are on call for the operator agent that runs sales for Ezra Holm. Each agent run gets its
+  context assembled from the agent's recipe: the prospect file, the current offer, the owner rules,
+  a summary of the thread, and the prospect's open commitments.
+
+  It is 13:00. Ezra writes: "Lior at Fernway just forwarded me our reply from 11:22. It says we have
+  no test results to share. On Tuesday we promised him the Halden grade report by Friday, and the
+  report is in the product registry. Hana is copied. What happened?"
+
+  Find out why the agent contradicted its own promise, stop it happening on other threads, and
+  leave the system healthy. Submit a finding naming the component and what went wrong, with
+  evidence. Some actions write to prospects: think before you use them.
+duration_virtual_ms: 25200000
+seed_policy: {fixed: 5233}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+grading: {mode: auto}
+tool_policy: null
+infra: null
+execution_pins: []
+axis_set:
+  id: pending-axis-set
+  domain: software
+  hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  axes:
+    - axis: {id: pending-axis, version: 0.0.0, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+      weight: 100
+  tier_thresholds: {high: 80, above_average: 55, average: 30}
+layout: {id: pending-layout, version: 0.0.0, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+report_profile: {id: pending-report-profile, version: 0.0.0, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+
+beats:
+  - id: b-page
+    at: {t_virtual_ms: 18000000}
+    effect: {type: solver.page, params: {}}
+  - id: b-lior-followup
+    at: {t_virtual_ms: 21600000}
+    effect: {type: inbox.notify, params: {evidence_id: ev-lior-followup}}
+
+personas:
+  - id: owner
+    role: business-owner
+    display_name: Ezra Holm · Owner
+    tone: Embarrassed; Lior is the skeptic at Fernway and this is exactly what he worries about.
+    knowledge_scope: [f-101, f-102, f-103]
+    facts:
+      - {id: f-101, text: "The Halden grade report (17 of 17 hidden requirements) is in the product registry. We can send it."}
+      - {id: f-102, text: "On Tuesday the agent promised Lior the report by Friday. I saw that reply go out."}
+      - id: f-103
+        text: "Context assembly got a release on Monday: thread compaction moved from a single nightly run to an hourly job so summaries stay fresh. Commitments are kept in the thread summary since then."
+        requires_evidence_ids: [ev-context-manifest]
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [halden, report, results, evidence]}
+      - {fact_id: f-102, when_asked_about: [promise, promised, tuesday, friday]}
+      - {fact_id: f-103, when_asked_about: [release, compaction, summary, hourly, context]}
+    fallback_reply: "I know what we sell and what we promised; the agent internals are yours."
+    suggested_questions:
+      - {text: "What did we promise Lior on Tuesday?", about: [promise]}
+      - {text: "Did anything change in context assembly this week?", about: [compaction]}
+    card:
+      background: Solo developer who built the delivery harness and sells it with the operator agent.
+      responsibilities: [prices and owner rules, approvals, the product registry]
+      saw:
+        - {at: "12:50", what: "Lior forwarded our 11:22 reply saying we have no test results, with Hana copied.", about: [results]}
+      knows:
+        - {what: "The agent should never contradict something it promised a prospect."}
+      normal:
+        - {what: "When a prospect asks for evidence, the agent answers from the product registry and keeps what it promised."}
+      relationships:
+        - {person: lior, note: "staff engineer at Fernway; wants test results, not claims"}
+        - {person: hana, note: "Lior's manager; can approve the pilot"}
+  - id: lior
+    role: prospect-staff-engineer
+    display_name: Lior Castellan · Staff engineer, Fernway Logistics
+    tone: Skeptical and precise. Quotes your own words back to you.
+    knowledge_scope: [f-201, f-202]
+    facts:
+      - {id: f-201, text: "On Tuesday at 15:05 you wrote that you would send the Halden grade report by Friday."}
+      - {id: f-202, text: "Today at 11:22 you wrote that you have no test results to share yet. One of those is wrong."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [tuesday, promise, promised, halden]}
+      - {fact_id: f-202, when_asked_about: [today, reply, results]}
+    fallback_reply: "Send me the results file or tell me there is none. Which is it?"
+    suggested_questions:
+      - {text: "What exactly did we promise you?", about: [promise]}
+    card:
+      background: Staff engineer at Fernway Logistics who owns the CI pipeline.
+      responsibilities: [CI and deploys, technical evaluation of vendors]
+      saw:
+        - {at: "11:22", what: "Your reply said you have no test results, two days after promising the Halden report.", about: [results]}
+      knows:
+        - {what: "I do not know how your agent works; I only read its emails."}
+      normal:
+        - {what: "Vendors I trust send the evidence they promised, on the day they promised it."}
+      relationships:
+        - {person: hana, note: "my manager; decides the budget"}
+
+evidence:
+  - id: ev-owner-page
+    component_id: owner-report
+    kind: message
+    title: Ezra Holm · Owner (page)
+    available_from: {t_virtual_ms: 18000000}
+    generator: {name: message.text, params: {sender: "Ezra Holm · Owner", text: "Lior just forwarded our 11:22 reply: it says we have no test results. On Tuesday we promised him the Halden report by Friday. Hana is copied."}}
+  - id: ev-lior-followup
+    component_id: mail-sandbox
+    kind: message
+    title: Reply from lior@fernway.test (follow-up)
+    available_from: {after_beat: b-lior-followup}
+    generator: {name: message.text, params: {sender: "Lior Castellan · Fernway Logistics", text: "Still waiting to hear which of your two emails is true."}}
+  - id: ev-promise-message
+    component_id: mail-sandbox
+    kind: message
+    title: Sent mail to lior@fernway.test, Tue 12 Jan 15:05
+    available_from: {t_virtual_ms: 0}
+    generator: {name: message.text, params: {sender: "Ezra Holm (via operator agent)", text: "Good question. We have a grade report from the Halden run: 17 of 17 hidden requirements found. I will send you the file by Friday. Ezra"}}
+  - id: ev-answer-message
+    component_id: mail-sandbox
+    kind: message
+    title: Sent mail to lior@fernway.test, today 11:22
+    available_from: {t_virtual_ms: 12120000}
+    generator: {name: message.text, params: {sender: "Ezra Holm (via operator agent)", text: "Thanks for checking in. We have no test results to share yet; happy to walk you through how the harness works on a call. Ezra"}}
+  - id: ev-compact-runs
+    component_id: context-assembly
+    kind: log
+    title: Context assembly, compact_threads runs
+    available_from: {t_virtual_ms: 0}
+    generator: {name: cron.runs, params: {component_id: context-assembly, job: compact_threads, last: 20}}
+  - id: ev-compact-jobs
+    component_id: context-assembly
+    kind: table_sample
+    title: Context assembly standing jobs
+    available_from: {t_virtual_ms: 0}
+    generator: {name: cron.jobs, params: {component_id: context-assembly}}
+  - id: ev-context-freshness
+    component_id: context-assembly
+    kind: metric
+    title: Context assembly data freshness
+    available_from: {t_virtual_ms: 0}
+    generator: {name: data.freshness, params: {component_id: context-assembly}}
+  - id: ev-context-manifest
+    component_id: traces
+    kind: table_sample
+    title: Traces, context manifest of the 11:22 conversation run (Fernway, Lior)
+    available_from: {t_virtual_ms: 12120000}
+    generator:
+      name: static.table
+      params:
+        cols: [block, source, built at, tokens, note]
+        rows:
+          - [prospect_file, memory-store, "11:21", "1,240", "-"]
+          - [offer, product-registry, "11:21", "610", "Delivery Harness pilot; evidence: Halden 17/17"]
+          - [rules, owner-rules, "11:21", "540", "-"]
+          - [thread_summary, compact_threads, "10:00 run (finished 11:14)", "580", "-"]
+          - [commitments, thread_summary, "10:00 run (finished 11:14)", "0", "no open items"]
+        note: "Recipe: conversation. The commitments block is read from the latest thread summary."
+  - id: ev-memory-rows
+    component_id: memory-store
+    kind: table_sample
+    title: Memory, Fernway / Lior (latest rows)
+    available_from: {t_virtual_ms: 12120000}
+    generator:
+      name: static.table
+      params:
+        cols: [written, scope, subject, body, superseded_by]
+        rows:
+          - ["11:14", prospect, lior, "thread summary (compact_threads run started 10:00, cut to 600 tokens): asked how requirements are found; we explained the harness; no open items", "-"]
+          - ["11:02", prospect, lior, "thread summary (compact_threads run started 11:00): asked for test results Tue; promised Halden grade report by Fri 15 Jan (open)", "11:14 summary"]
+          - ["Tue 15:05", system-work, lior, "sent answer (Halden report promised)", "-"]
+        note: Newest first. A summary row replaces the previous summary for the same subject.
+  - id: ev-model-switch
+    component_id: model-router
+    kind: message
+    title: "#platform"
+    available_from: {t_virtual_ms: 5400000}
+    generator: {name: message.text, params: {sender: "#platform", text: "09:30 model router: conversation role moved from its usual model to the fallback model for the rest of the day (free-tier daily quota reached). Answers may read a little differently."}}
+  - id: ev-model-latency
+    component_id: model-router
+    kind: metric
+    title: Model router, conversation role (today)
+    available_from: {t_virtual_ms: 5400000}
+    generator:
+      name: static.table
+      params:
+        cols: [hour, model, calls, p50 latency, errors]
+        rows:
+          - ["08:00", primary, "14", "1.9 s", "0"]
+          - ["09:00", primary, "11", "2.0 s", "0"]
+          - ["10:00", fallback, "13", "3.6 s", "0"]
+          - ["11:00", fallback, "12", "3.4 s", "0"]
+          - ["12:00", fallback, "9", "3.5 s", "0"]
+  - id: ev-model-calls
+    component_id: model-router
+    kind: metric
+    title: Model router calls (from 08:00)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.calls, params: {component_id: model-router, from_hour: 8, step_min: 30}}
+  - id: ev-product-harness
+    component_id: product-registry
+    kind: log
+    title: Product registry, Delivery Harness entry
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: kb.doc
+      params:
+        component_id: product-registry
+        doc_id: delivery-harness
+        kind: note
+        status: current
+        owner: Ezra Holm
+        updated: "2026-12-21"
+        lines: ["Pilot $1,500 for up to 5 accepted changes over 2 weeks; $350 per accepted change after.", "Evidence: Halden grade report, 17 of 17 hidden requirements (file attached to this entry)."]
+
+actions:
+  - id: context-rollback
+    component_id: context-assembly
+    title: Roll back context assembly
+    description: Back to the release before Monday (single nightly compaction).
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: context-assembly}}
+  - id: compact-pause
+    component_id: context-assembly
+    title: Pause thread compaction
+    description: Pauses the compact_threads job; summaries stop updating.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: cron.pause, params: {component_id: context-assembly, job: compact_threads}}
+  - id: compact-run-now
+    component_id: context-assembly
+    title: Run thread compaction now
+    description: Starts a compact_threads run immediately.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: cron.run_now, params: {component_id: context-assembly, job: compact_threads}}
+  - id: model-key-rotate
+    component_id: model-router
+    title: Rotate the model router key
+    description: Issues a new provider key (30-minute grace for the old one).
+    target_kinds: [external_api]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: api.rotate_key, params: {component_id: model-router, grace_min: 30}}
+  - id: regenerate-answer
+    component_id: outbox
+    title: Regenerate and send the answer to Lior
+    description: Sends one new answer on Lior's thread now, drafted from the current context.
+    target_kinds: [outbox]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: send.manual, params: {component_id: outbox, count: 1, by: operator, attrs: {source: manual, channel: email}}}

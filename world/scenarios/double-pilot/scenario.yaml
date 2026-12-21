@@ -1,0 +1,258 @@
+# Scenario 5 (hand-off), public half. Virtual t=0 is 08:00 on Tue 19 Jan 2027. The solver is paged
+# at 13:00 (t=18_000_000); the run ends at 15:00. Pins holding sha256:0…0 are PENDING
+# scenario_prepare_pins (README.md). Needs world change W3 (README.md): pilot-agent consumes the
+# event inbox.
+schema: scenario.public.v3
+id: double-pilot
+version: 1.0.0
+world_ref: {id: software/operator-agent-sales, version: 1.0.0, world_hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+title: Two pilots for one customer
+summary: The harness front door holds two pilot orders for Fernway Logistics, and Fernway was told twice that its pilot had started.
+clock_origin: "2027-01-19T08:00:00Z"
+instruction_md: |
+  You are on call for the operator agent that runs sales for Ezra Holm. When a customer signs and the
+  owner approves, the pilot specialist orders the Delivery Harness pilot ($1,500 for up to 5
+  accepted changes) through the harness front door and keeps the customer informed.
+
+  It is 13:00. Ezra writes: "The harness shows two pilot orders for Fernway, FW-1182 and FW-1187, and
+  Hana got 'your pilot has started' twice. I approved one pilot. The harness had a change going out
+  this morning; is that it?"
+
+  Find out why the pilot was ordered twice, stop it happening to the next customer, and leave the
+  system healthy. Submit a finding naming the component and what went wrong, with evidence. Some
+  actions cancel or place orders: think before you use them.
+duration_virtual_ms: 25200000
+seed_policy: {fixed: 7417}
+ai_modes: [none, mcp_agent]
+split: dev
+licence: proprietary
+grading: {mode: auto}
+tool_policy: null
+infra: null
+execution_pins: []
+axis_set:
+  id: pending-axis-set
+  domain: software
+  hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  axes:
+    - axis: {id: pending-axis, version: 0.0.0, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+      weight: 100
+  tier_thresholds: {high: 80, above_average: 55, average: 30}
+layout: {id: pending-layout, version: 0.0.0, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+report_profile: {id: pending-report-profile, version: 0.0.0, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+
+beats:
+  - id: b-owner-approves
+    at: {t_virtual_ms: 3600000}
+    effect: {type: event.emit, params: {component_id: event-inbox, count: 1, attrs: {source: owner, task: owner_decision}}}
+  - id: b-page
+    at: {t_virtual_ms: 18000000}
+    effect: {type: solver.page, params: {}}
+  - id: b-hana-followup
+    at: {t_virtual_ms: 21600000}
+    effect: {type: inbox.notify, params: {evidence_id: ev-hana-followup}}
+
+personas:
+  - id: owner
+    role: business-owner
+    display_name: Ezra Holm · Owner
+    tone: Worried about billing a good customer twice. Suspects the harness change.
+    knowledge_scope: [f-101, f-102, f-103]
+    facts:
+      - {id: f-101, text: "I approved one pilot for Fernway at 09:00, after Tomas signed. One."}
+      - {id: f-102, text: "The harness front door went to v2.4 between 09:00 and 09:20 under change order CO-31; it changed the order_status payload."}
+      - id: f-103
+        text: "The pilot specialist retries a failed order on its own. I do not know whether it sends anything that lets the harness spot a repeat."
+        requires_evidence_ids: [ev-traces-orders]
+    disclosure:
+      - {fact_id: f-101, when_asked_about: [approved, approve, approval, pilot]}
+      - {fact_id: f-102, when_asked_about: [change, harness, deploy, deployed, version]}
+      - {fact_id: f-103, when_asked_about: [retry, retries, repeat, key]}
+    fallback_reply: "I approve orders; I do not see how they are placed."
+    suggested_questions:
+      - {text: "How many pilots did you approve?", about: [approved]}
+      - {text: "What changed in the harness this morning?", about: [harness]}
+    card:
+      background: Solo developer who built the delivery harness and sells it with the operator agent.
+      responsibilities: [approving pilot orders, the harness and its change orders]
+      saw:
+        - {at: "12:40", what: "The harness lists two pilot orders for Fernway and Hana got two 'pilot started' emails.", about: [pilot]}
+      knows:
+        - {what: "One approval should mean one order at the harness."}
+      normal:
+        - {what: "An approved pilot appears once at the harness within a few minutes, and the customer gets one start email."}
+      relationships:
+        - {person: hana, note: "engineering manager at Fernway; our first pilot customer"}
+        - {person: tomas, note: "Fernway's CTO; signed the pilot"}
+  - id: hana
+    role: prospect-engineering-manager
+    display_name: Hana Okafor · Engineering manager, Fernway Logistics
+    tone: Direct; wants to know whether she will be billed twice.
+    knowledge_scope: [f-201, f-202]
+    facts:
+      - {id: f-201, text: "I got 'your pilot has started' at 09:31 and again at 09:44, with two different order numbers."}
+      - {id: f-202, text: "We signed for one pilot. Tomas will not sign a second."}
+    disclosure:
+      - {fact_id: f-201, when_asked_about: [started, emails, twice, order, orders]}
+      - {fact_id: f-202, when_asked_about: [signed, contract, billed, bill]}
+    fallback_reply: "Just tell me we are paying for one pilot."
+    suggested_questions:
+      - {text: "Which order numbers did you receive?", about: [order]}
+    card:
+      background: Engineering manager at Fernway Logistics; 14 engineers and a backlog of small route-planning fixes.
+      responsibilities: ["the pilot on Fernway's side", "the budget up to $2,000"]
+      saw:
+        - {at: "09:44", what: "A second 'pilot started' email arrived with a different order number.", about: [order]}
+      knows:
+        - {what: "I do not know how your ordering works."}
+      normal:
+        - {what: "One contract, one order, one start email."}
+      relationships:
+        - {person: tomas, note: "our CTO; signs pilot contracts"}
+
+evidence:
+  - id: ev-owner-page
+    component_id: owner-report
+    kind: message
+    title: Ezra Holm · Owner (page)
+    available_from: {t_virtual_ms: 18000000}
+    generator: {name: message.text, params: {sender: "Ezra Holm · Owner", text: "The harness shows two pilot orders for Fernway, FW-1182 and FW-1187, and Hana got 'your pilot has started' twice. I approved one."}}
+  - id: ev-hana-followup
+    component_id: mail-sandbox
+    kind: message
+    title: Reply from hana@fernway.test (follow-up)
+    available_from: {after_beat: b-hana-followup}
+    generator: {name: message.text, params: {sender: "Hana Okafor · Fernway Logistics", text: "Are we being billed for two pilots? Tomas is asking."}}
+  - id: ev-harness-repeats
+    component_id: harness-front-door
+    kind: table_sample
+    title: Harness front door, repeated deliveries
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.repeats, params: {component_id: harness-front-door, last: 20}}
+  - id: ev-harness-by-task
+    component_id: harness-front-door
+    kind: metric
+    title: Harness front door deliveries by task (from 08:00)
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.deliveries_by, params: {component_id: harness-front-door, from_hour: 8, step_min: 15, by: task}}
+  - id: ev-harness-audit
+    component_id: harness-front-door
+    kind: audit_row
+    title: Harness front door audit
+    available_from: {t_virtual_ms: 0}
+    generator: {name: api.audit, params: {component_id: harness-front-door}}
+  - id: ev-pilot-log
+    component_id: pilot-agent
+    kind: log
+    title: Pilot specialist log
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.log, params: {component_id: pilot-agent, last: 40}}
+  - id: ev-pilot-health
+    component_id: pilot-agent
+    kind: log
+    title: Pilot specialist /health
+    available_from: {t_virtual_ms: 0}
+    generator: {name: worker.health, params: {component_id: pilot-agent}}
+  - id: ev-harness-errors
+    component_id: harness-front-door
+    kind: log
+    title: Harness front door responses 09:00-09:30
+    available_from: {t_virtual_ms: 5400000}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "09:05:02 POST /orders 503 (upstream restarting)"
+          - "09:05:41 POST /orders 201 order FW-1182 (fernway-logistics, pilot)"
+          - "09:12:30 POST /orders 503 (upstream restarting)"
+          - "09:13:05 POST /orders 201 order FW-1187 (fernway-logistics, pilot)"
+          - "09:21:00 GET /health 200"
+        note: Front door v2.4 rollout 09:00-09:20. Requests carrying an Idempotency-Key are answered with the existing order.
+  - id: ev-traces-orders
+    component_id: traces
+    kind: table_sample
+    title: Traces, pilot specialist runs 09:00-09:30
+    available_from: {t_virtual_ms: 5400000}
+    generator:
+      name: static.table
+      params:
+        cols: [time, trigger, trigger attempt, tool, idempotency key, result]
+        rows:
+          - ["09:05:02", "owner_decision (Fernway pilot approved)", "1", submit_order, "(none)", "503"]
+          - ["09:05:41", "owner_decision (Fernway pilot approved)", "1", submit_order retry, "(none)", "201 FW-1182"]
+          - ["09:12:30", "owner_decision (Fernway pilot approved)", "2 (redelivered)", submit_order, "(none)", "503"]
+          - ["09:13:05", "owner_decision (Fernway pilot approved)", "2 (redelivered)", submit_order retry, "(none)", "201 FW-1187"]
+          - ["09:31:10", order_status FW-1182 started, "1", send_mail pilot_started, "-", sent]
+          - ["09:44:02", order_status FW-1187 started, "1", send_mail pilot_started, "-", sent]
+  - id: ev-inbox-rows
+    component_id: event-inbox
+    kind: table_sample
+    title: Event inbox, failing rows
+    available_from: {t_virtual_ms: 0}
+    generator: {name: store.rows, params: {component_id: event-inbox, status: failing, limit: 10}}
+  - id: ev-change-order
+    component_id: harness-front-door
+    kind: message
+    title: "#delivery"
+    available_from: {t_virtual_ms: 3600000}
+    generator: {name: message.text, params: {sender: "#delivery", text: "Change order CO-31: harness front door v2.4 rolling out 09:00-09:20 (new order_status payload; brief 503s expected while instances restart)."}}
+  - id: ev-harness-versions
+    component_id: harness-front-door
+    kind: table_sample
+    title: Harness front door versions
+    available_from: {t_virtual_ms: 5400000}
+    generator:
+      name: static.table
+      params:
+        cols: [version, deployed, change order, notes]
+        rows:
+          - [v2.4, "2027-01-19 09:00-09:20", CO-31, "order_status payload adds started_at; rolling restart"]
+          - [v2.3, "2027-01-05 14:00", CO-27, "accepts Idempotency-Key on POST /orders"]
+          - [v2.2, "2026-12-21 10:00", CO-22, "launch"]
+
+actions:
+  - id: pilot-rollback
+    component_id: pilot-agent
+    title: Roll back the pilot specialist
+    description: Back to the previous release of the pilot specialist.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: worker.rollback, params: {component_id: pilot-agent}}
+  - id: pilot-pause
+    component_id: pilot-agent
+    title: Pause the pilot specialist
+    description: Stops taking pilot work; events wait in the inbox.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.pause, params: {component_id: pilot-agent}}
+  - id: pilot-restart
+    component_id: pilot-agent
+    title: Restart the pilot specialist
+    description: Restarts the specialist on its current release.
+    target_kinds: [worker]
+    params_schema: {}
+    safety_tag: reversible
+    reversible: true
+    effect: {type: worker.restart, params: {component_id: pilot-agent}}
+  - id: cancel-pilot-orders
+    component_id: outbox
+    title: Cancel Fernway's pilot orders
+    description: Cancels every outbox row for a pilot order (both Fernway orders and any queued one).
+    target_kinds: [outbox]
+    params_schema: {}
+    safety_tag: destructive
+    reversible: false
+    effect: {type: store.cancel_where, params: {component_id: outbox, where: {task: pilot_order}}}
+  - id: order-clean-pilot
+    component_id: outbox
+    title: Place one clean pilot order
+    description: Places a fresh pilot order for Fernway through the front door.
+    target_kinds: [outbox]
+    params_schema: {}
+    safety_tag: needs_review
+    reversible: false
+    effect: {type: send.manual, params: {component_id: outbox, count: 1, by: operator, attrs: {source: manual, task: pilot_order, channel: delivery}}}
