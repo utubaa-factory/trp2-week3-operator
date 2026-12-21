@@ -1,0 +1,13 @@
+{
+  "name": "operator-agent-week3",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate:world": "node world/validate-world.mjs"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0",
+    "yaml": "^2.9.1"
+  }
+}
