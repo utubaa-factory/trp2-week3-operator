@@ -20,7 +20,7 @@
 //  8. Owner values in context equal design spec §10.
 //  9. Pins still holding the all-zero placeholder hash are listed as PENDING (world_prepare_pins);
 //     with --strict they are errors.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDocument } from "yaml";
@@ -36,6 +36,12 @@ const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 
 const constraints = readJson(join(here, "reference", "world-constraints-software.json"));
 const schema = readJson(join(here, "reference", "schemas", "world.v3.json"));
+// The scenario-author skill's catalogue v1: the only published shape of a worker's standing job
+// (StandingJob: id and do required, additionalProperties false). Skipped with a note when absent.
+const CATALOG_PATH =
+  process.env.SIMHOURS_CATALOG ??
+  "D:/Docs/Tenacious/simhours-skills/scenario/simhours-scenario-author/reference/catalog.json";
+const catalog = existsSync(CATALOG_PATH) ? readJson(CATALOG_PATH) : null;
 
 const PENDING_HASH = `sha256:${"0".repeat(64)}`;
 // Design spec §10 (docs/superpowers/specs/2026-12-21-operator-agent-design.md): the values the world
@@ -140,6 +146,28 @@ for (const c of components) {
 if (components.length < MIN.components)
   err(`world: ${components.length} components, need >= ${MIN.components}`);
 if (teams.size < MIN.teams) err(`world: ${teams.size} owner teams, need >= ${MIN.teams}`);
+
+// ---------- 3b. Standing jobs (catalogue v1 StandingJob) ----------
+{
+  const jobSchema = catalog?.component_kinds?.worker?.params?.$defs?.StandingJob;
+  if (!jobSchema) warnings.push(`standing jobs not shape-checked: no StandingJob in catalogue at ${CATALOG_PATH}`);
+  const vJob = jobSchema ? ajv.compile(jobSchema) : null;
+  for (const c of components) {
+    const jobs = c.props?.jobs;
+    if (jobs === undefined) continue;
+    if (!Array.isArray(jobs)) { err(`component ${c.id}: jobs must be a list`); continue; }
+    const seen = new Set();
+    for (const [i, j] of jobs.entries()) {
+      const where = `component ${c.id}: jobs[${i}]`;
+      if (vJob && !vJob(j)) for (const e of vJob.errors) err(`${where} ${e.instancePath || "/"} ${e.message}${e.params?.additionalProperty ? ` (${e.params.additionalProperty})` : ""}`);
+      if (j?.id && seen.has(j.id)) err(`${where}: duplicate job id ${j.id}`);
+      seen.add(j?.id);
+      if (j?.provider && !components.some((x) => x.id === j.provider && x.use?.ref === "builtin/external_api@1"))
+        err(`${where}: provider ${j.provider} is not an external_api component`);
+      if (j?.store && !components.some((x) => x.id === j.store)) err(`${where}: store ${j.store} unknown`);
+    }
+  }
+}
 
 // ---------- 4. Connectors ----------
 const kinds = new Set(constraints.domain_vocab.connector_kinds);

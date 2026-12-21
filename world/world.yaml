@@ -128,9 +128,9 @@ components:
         owner: agent-core
         quirks: "Plans the next step for each prospect; a specialist carries it out under the prospect lease."
       source: event-inbox
-      accepts: {task: [mail_reply, heartbeat, owner_decision, order_status, new_prospect]}
+      accepts: {task: [mail_reply, heartbeat, order_status, new_prospect]}
       routes:
-        task: {new_prospect: research-agent, heartbeat: outreach-agent, mail_reply: conversation-agent, order_status: pilot-agent, owner_decision: pilot-agent}
+        task: {new_prospect: research-agent, heartbeat: outreach-agent, mail_reply: conversation-agent, order_status: pilot-agent}
       rules:
         - {"on": lead_stale, enqueue: {store: event-inbox, ratio_bp: 10000, attrs: {task: heartbeat}}}
       calls: [llm]
@@ -168,6 +168,8 @@ components:
       display: {from: owner, format: plain_text}
       target: outbox
       calls: [llm]
+      jobs:
+        - {id: refresh_offer, every_min: 60, do: refresh, provider: model-router, calls: 1}
       lead_state: [replied, opted_out]
   - id: conversation-agent
     title: Conversation agent
@@ -200,7 +202,8 @@ components:
         purpose: "Pilot specialist: places a pilot order through the product's delivery channel, tracks order_status and updates the customer."
         owner: agent-core
         quirks: "Pilot orders go to the owner for approval; it tracks each order until the harness reports it delivered."
-      accepts: {task: [pilot_order, order_status]}
+      source: event-inbox
+      accepts: {task: [owner_decision]}
       target: outbox
       calls: [llm, delivery]
       rules:
@@ -243,7 +246,7 @@ components:
         quirks: "Long prospect threads are compacted on a schedule; the manifest lists each source and its size."
       accepts: {task: [assemble_context]}
       jobs:
-        - {name: compact_threads, every_min: 60, do: refresh}
+        - {id: compact_threads, every_min: 60, do: refresh}
       calls: [llm]
   - id: policy-gate
     title: Policy gate
@@ -258,8 +261,8 @@ components:
         purpose: "Policy gate (pre-tool hook): checks each proposed action's tier, holds wait_for_owner actions for the owner and releases act / act_and_tell actions to the outbox."
         owner: control
         quirks: "Reads tiers from the owner rules; held actions appear in the owner's approvals queue."
-      holds: {tier: [wait_for_owner]}
-      target: outbox
+      holds: {source: [automated]}
+      target: outbox-dispatcher
       engaged: true
   - id: scheduler-heartbeat
     title: Heartbeat scheduler
@@ -295,7 +298,7 @@ components:
       producers:
         - {source: mail, task: mail_reply}
         - {source: schedule, task: heartbeat}
-        - {source: owner, task: owner_decision}
+        - {source: owner, task: owner_decision, channel: delivery}
         - {source: delivery, task: order_status}
         - {source: research, task: new_prospect}
       mix:
@@ -317,8 +320,9 @@ components:
         owner: agent-core
         quirks: "A failing row retries with exponential backoff and goes to the dead-letter list after five tries."
       producers:
-        - {source: automated, task: draft}
+        - {source: agent, task: draft}
         - {source: manual, task: draft}
+        - {source: automated, task: offer}
         - {source: automated, task: pilot_order}
       mix:
         channel: {email: 8000, calendar: 1500, delivery: 500}
@@ -340,7 +344,7 @@ components:
         owner: agent-core
         quirks: "Pauses when the kill switch is engaged; up to 60 rows a minute."
       source: outbox
-      accepts: {task: [draft, pilot_order, book_call, pipeline_update]}
+      accepts: {task: [draft, offer, pilot_order, owner_decision, book_call, pipeline_update]}
       routes:
         channel: {email: mail-sandbox, calendar: calendar, delivery: harness-front-door}
       batch_per_min: 60

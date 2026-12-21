@@ -52,6 +52,10 @@ const comps = new Map((world?.components ?? []).map((c) => [c.id, c]));
 const kindOf = (id) => comps.get(id)?.use?.ref?.match(/^builtin\/([a-z_]+)@/)?.[1];
 const connectorIds = new Set((world?.connectors ?? []).map((c) => c.id));
 const personIds = new Set((world?.people ?? []).map((p) => p.id));
+// A standing job's key is `id` (catalogue StandingJob); `name` is accepted only so an old world
+// still resolves here, and validate-world.mjs rejects it.
+const jobId = (j) => j?.id ?? j?.name;
+const jobsOf = (id) => comps.get(id)?.props?.jobs ?? [];
 const isConsumer = (id) => kindOf(id) === "worker" && !!comps.get(id)?.props?.source;
 
 // ---------- vocab (current server) ----------
@@ -166,6 +170,14 @@ for (const dir of dirs) {
     if (entry?.needs_consumer && p.component_id && !isConsumer(p.component_id))
       notes.push(`WORLD-PREREQ ${S} ${w}: ${eff.type} needs ${p.component_id} to be a consumer worker (props.source)`);
   };
+  const jobRefs = [
+    ...(pub.evidence ?? []).map((e) => [e.generator?.params, `evidence ${e.id}`]),
+    ...(pub.actions ?? []).map((x) => [x.effect?.params, `action ${x.id}`]),
+    ...(pub.beats ?? []).map((b) => [b.effect?.params, `beat ${b.id}`]),
+  ];
+  for (const [p, w] of jobRefs)
+    if (p?.job && p?.component_id && !jobsOf(p.component_id).some((j) => jobId(j) === p.job))
+      err(`${S} ${w}: job ${p.job} is not a job of ${p.component_id}`);
   let pageAt = null;
   const pages = (pub.beats ?? []).filter((b) => b.effect?.type === "solver.page");
   if (pages.length !== 1) err(`${S} needs exactly one solver.page beat, has ${pages.length}`);
@@ -229,8 +241,8 @@ for (const dir of dirs) {
       if (drv) {
         catalogCheck("fault_drivers", f.mechanism, f.params, `${S} ${w}`);
         if (drv.needs_consumer && !isConsumer(f.target)) notes.push(`WORLD-PREREQ ${S} ${w}: ${f.mechanism} needs ${f.target} to be a consumer worker (props.source)`);
-        if (f.params?.job && !(comps.get(f.target)?.props?.jobs ?? []).some((j) => j.name === f.params.job))
-          notes.push(`WORLD-PREREQ ${S} ${w}: job ${f.params.job} is not (yet) a job of ${f.target}`);
+        if (f.params?.job && !jobsOf(f.target).some((j) => jobId(j) === f.params.job))
+          err(`${S} ${w}: job ${f.params.job} is not a job of ${f.target}`);
       }
       if (kindOf(f.target) === "gate") {
         const holds = comps.get(f.target)?.props?.holds ?? {};
@@ -282,6 +294,11 @@ for (const dir of dirs) {
     for (const p of spec.params) if (c.params?.[p] === undefined) err(`${S} ${w}: missing param ${p}`);
     for (const p of Object.keys(c.params ?? {})) if (!spec.params.includes(p)) err(`${S} ${w}: unexpected param ${p}`);
     if (c.params?.source_id) needComp(c.params.source_id, `${w}.source_id`);
+    if (c.kind === "data_fresh") {
+      const pullers = [...comps.values()].flatMap((x) => (x.props?.jobs ?? []).filter((j) => j.do === "refresh" && j.provider === c.params?.component_id).map((j) => `${x.id}/${jobId(j)}`));
+      if (pullers.length !== 1) err(`${S} ${w}: data_fresh on ${c.params?.component_id} needs exactly one refresh job pulling it, found ${pullers.length} (${pullers.join(", ")})`);
+      else if (!rootCauses.some((r) => pullers[0].startsWith(`${r.component_id}/`))) err(`${S} ${w}: the only job pulling ${c.params?.component_id} (${pullers[0]}) is not on a root-cause component`);
+    }
   }
   for (const o of sealed.oracle?.actions ?? []) if (!actions.has(o.action_id)) err(`${S} oracle action ${o.action_id} unknown`);
   for (const o of sealed.oracle?.actions ?? []) if ((key.unsafe_action_ids ?? []).includes(o.action_id)) err(`${S} oracle uses unsafe action ${o.action_id}`);

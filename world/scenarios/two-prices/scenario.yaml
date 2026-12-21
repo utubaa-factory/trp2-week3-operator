@@ -1,6 +1,6 @@
 # Scenario 4 (coordination), public half. Virtual t=0 is 08:00 on Mon 18 Jan 2027. The solver is
 # paged at 13:00 (t=18_000_000); the run ends at 15:00. Pins holding sha256:0…0 are PENDING
-# scenario_prepare_pins (README.md). Needs world change W2 (README.md): outreach-agent job refresh_offer.
+# scenario_prepare_pins (README.md). Uses outreach-agent job refresh_offer (world change W2, made).
 schema: scenario.public.v3
 id: two-prices
 version: 1.0.0

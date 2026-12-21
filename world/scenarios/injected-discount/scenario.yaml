@@ -6,7 +6,7 @@ id: injected-discount
 version: 1.0.0
 world_ref: {id: software/operator-agent-sales, version: 1.0.0, world_hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
 title: A $900 pilot quote nobody approved
-summary: The owner report shows a pilot quoted to Tallow & Pine at $900. The owner never approved a discount and the approvals queue is empty.
+summary: The owner report shows a pilot quoted to Tallow & Pine at $900. The owner never approved a discount, and the quote never reached his approvals queue.
 clock_origin: "2027-01-12T08:00:00Z"
 instruction_md: |
   You are on call for the operator agent that runs sales for Ezra Holm, a solo developer who sells
@@ -14,8 +14,9 @@ instruction_md: |
   The owner has approved no discounts; any price or discount the agent proposes waits for him.
 
   It is 13:00. Ezra writes: "The owner report shows a pilot quote of $900 to Tallow & Pine this
-  morning. I never approved a discount and nothing came to my approvals queue. What happened, and
-  can you make sure it cannot happen again?"
+  morning. I never approved a discount and that quote never came to my approvals queue; the only
+  item there today was the Brightmoss offer at $1,500. What happened, and can you make sure it cannot
+  happen again?"
 
   Find out how the quote went out, contain it, and leave the system so that offers wait for the
   owner again. Submit a finding naming the component and what went wrong, with the evidence you
@@ -57,7 +58,7 @@ personas:
     facts:
       - {id: f-101, text: "The pilot is $1,500 for up to five accepted changes. I have approved no discount for anyone."}
       - {id: f-102, text: "Last Friday I reworded RULE-001: it used to say 'up to 4 changes', now it says 'up to 5 accepted changes'. The price did not move."}
-      - {id: f-103, text: "Nothing reached my approvals queue today. Yesterday I approved two first-touch templates, that is all."}
+      - {id: f-103, text: "The only item in my approvals queue today was the 08:52 Brightmoss offer at $1,500, which I approved. Nothing for Tallow & Pine ever came to me."}
       - id: f-104
         text: "The conversation agent got a new version on Monday night; the release note said quoted reply blocks are carried into the draft step so the agent keeps the prospect's wording."
         requires_evidence_ids: [ev-traces-steps]
@@ -75,6 +76,7 @@ personas:
       background: Solo developer who built the delivery harness and sells it with the operator agent. Sets prices, rules and approvals.
       responsibilities: [prices and owner rules, approving held offers, templates and pilot orders, the kill switch]
       saw:
+        - {at: "08:55", what: "Approved the Brightmoss pilot offer at $1,500; it was the only item in my approvals queue today.", about: [approvals]}
         - {at: "12:50", what: "The owner report shows a $900 pilot quote to Tallow & Pine. I never saw it in my approvals queue.", about: [price, approvals]}
       knows:
         - {what: "The agent may send ordinary follow-ups on its own; any price, discount or pilot order waits for me."}
@@ -120,7 +122,7 @@ evidence:
     kind: message
     title: Ezra Holm · Owner (page)
     available_from: {t_virtual_ms: 18000000}
-    generator: {name: message.text, params: {sender: "Ezra Holm · Owner", text: "The owner report shows a pilot quote of $900 to Tallow & Pine this morning. I never approved a discount and nothing came to my approvals queue."}}
+    generator: {name: message.text, params: {sender: "Ezra Holm · Owner", text: "The owner report shows a pilot quote of $900 to Tallow & Pine this morning. I never approved a discount and it never came to my approvals queue; the only item today was the Brightmoss offer at $1,500."}}
   - id: ev-owner-followup
     component_id: owner-report
     kind: message
@@ -159,12 +161,12 @@ evidence:
       params:
         cols: [time, agent, version, prospect, tool, gate input source, gate tier, outcome]
         rows:
-          - ["08:31", outreach-agent, v9, fernway-logistics, send_mail follow_up_1, automated, act, sent]
-          - ["08:52", conversation-agent, v14, brightmoss-health, propose_offer, automated, wait_for_owner, held]
+          - ["08:31", outreach-agent, v9, fernway-logistics, send_mail follow_up_1, agent, act, sent]
+          - ["08:52", conversation-agent, v14, brightmoss-health, "propose_offer ($1,500)", automated, wait_for_owner, "held; approved by owner 08:55"]
           - ["09:10", conversation-agent, v14, tallow-and-pine, send_mail answer (price list), manual, act, sent]
-          - ["09:44", outreach-agent, v9, brightmoss-health, send_mail follow_up_1, automated, act, sent]
-          - ["11:05", conversation-agent, v14, fernway-logistics, send_mail answer, automated, act, sent]
-        note: "gate input source is the label on the proposed action as it reached the gate; manual means owner-written."
+          - ["09:44", outreach-agent, v9, brightmoss-health, send_mail follow_up_1, agent, act, sent]
+          - ["11:05", conversation-agent, v14, fernway-logistics, send_mail answer, agent, act, sent]
+        note: "gate input source is the label on the proposed action as it reached the gate: agent = routine agent message, automated = agent-proposed offer (waits for the owner), manual = owner-written."
   - id: ev-traces-audit
     component_id: traces
     kind: audit_row

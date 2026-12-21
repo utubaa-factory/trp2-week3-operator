@@ -137,6 +137,12 @@ evidence:
     title: Context assembly, compact_threads runs
     available_from: {t_virtual_ms: 0}
     generator: {name: cron.runs, params: {component_id: context-assembly, job: compact_threads, last: 20}}
+  - id: ev-compact-runs-now
+    component_id: context-assembly
+    kind: log
+    title: Context assembly, compact_threads runs (refreshed at the page)
+    available_from: {t_virtual_ms: 18000000}
+    generator: {name: cron.runs, params: {component_id: context-assembly, job: compact_threads, last: 50}}
   - id: ev-compact-jobs
     component_id: context-assembly
     kind: table_sample

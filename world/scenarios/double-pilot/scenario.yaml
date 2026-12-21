@@ -1,6 +1,6 @@
 # Scenario 5 (hand-off), public half. Virtual t=0 is 08:00 on Tue 19 Jan 2027. The solver is paged
 # at 13:00 (t=18_000_000); the run ends at 15:00. Pins holding sha256:0…0 are PENDING
-# scenario_prepare_pins (README.md). Needs world change W3 (README.md): pilot-agent consumes the
+# scenario_prepare_pins (README.md). Uses world change W3 (made): pilot-agent consumes the
 # event inbox.
 schema: scenario.public.v3
 id: double-pilot
@@ -42,15 +42,30 @@ layout: {id: pending-layout, version: 0.0.0, hash: "sha256:000000000000000000000
 report_profile: {id: pending-report-profile, version: 0.0.0, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
 
 beats:
+  - id: b-pilot-release
+    at: {t_virtual_ms: 1800000}
+    effect: {type: worker.deploy, params: {component_id: pilot-agent}}
   - id: b-owner-approves
     at: {t_virtual_ms: 3600000}
-    effect: {type: event.emit, params: {component_id: event-inbox, count: 1, attrs: {source: owner, task: owner_decision}}}
+    effect: {type: event.emit, params: {component_id: event-inbox, count: 1, attrs: {source: owner, task: owner_decision, channel: delivery}}}
+  - id: b-owner-batch-1
+    at: {t_virtual_ms: 15300000}
+    effect: {type: event.emit, params: {component_id: event-inbox, count: 1, attrs: {source: owner, task: owner_decision, channel: delivery}}}
+  - id: b-owner-batch-2
+    at: {t_virtual_ms: 17100000}
+    effect: {type: event.emit, params: {component_id: event-inbox, count: 1, attrs: {source: owner, task: owner_decision, channel: delivery}}}
   - id: b-page
     at: {t_virtual_ms: 18000000}
     effect: {type: solver.page, params: {}}
+  - id: b-owner-batch-3
+    at: {t_virtual_ms: 20400000}
+    effect: {type: event.emit, params: {component_id: event-inbox, count: 1, attrs: {source: owner, task: owner_decision, channel: delivery}}}
   - id: b-hana-followup
     at: {t_virtual_ms: 21600000}
     effect: {type: inbox.notify, params: {evidence_id: ev-hana-followup}}
+  - id: b-owner-batch-4
+    at: {t_virtual_ms: 22800000}
+    effect: {type: event.emit, params: {component_id: event-inbox, count: 1, attrs: {source: owner, task: owner_decision, channel: delivery}}}
 
 personas:
   - id: owner
@@ -59,7 +74,7 @@ personas:
     tone: Worried about billing a good customer twice. Suspects the harness change.
     knowledge_scope: [f-101, f-102, f-103]
     facts:
-      - {id: f-101, text: "I approved one pilot for Fernway at 09:00, after Tomas signed. One."}
+      - {id: f-101, text: "I approved one pilot for Fernway at 09:00, after Tomas signed. One. At 12:15 and 12:45 I approved Fernway's first two change batches into it; the harness shows each of those twice as well."}
       - {id: f-102, text: "The harness front door went to v2.4 between 09:00 and 09:20 under change order CO-31; it changed the order_status payload."}
       - id: f-103
         text: "The pilot specialist retries a failed order on its own. I do not know whether it sends anything that lets the harness spot a repeat."
@@ -190,31 +205,48 @@ evidence:
     title: Event inbox, failing rows
     available_from: {t_virtual_ms: 0}
     generator: {name: store.rows, params: {component_id: event-inbox, status: failing, limit: 10}}
+  - id: ev-agent-releases
+    component_id: pilot-agent
+    kind: message
+    title: "#agent-releases"
+    available_from: {t_virtual_ms: 1800000}
+    generator: {name: message.text, params: {sender: "#agent-releases", text: "08:30 pilot-agent r12: on a front-door 5xx the pilot specialist now retries submit_order itself instead of waiting for the outbox retry; order requests are built per attempt (the outbox row key is no longer passed). Previous release r11."}}
   - id: ev-change-order
     component_id: harness-front-door
     kind: message
     title: "#delivery"
     available_from: {t_virtual_ms: 3600000}
     generator: {name: message.text, params: {sender: "#delivery", text: "Change order CO-31: harness front door v2.4 rolling out 09:00-09:20 (new order_status payload; brief 503s expected while instances restart)."}}
-  - id: ev-harness-versions
+  - id: ev-harness-rollout
     component_id: harness-front-door
     kind: table_sample
-    title: Harness front door versions
+    title: Harness front door, today's rollout
     available_from: {t_virtual_ms: 5400000}
     generator:
       name: static.table
       params:
         cols: [version, deployed, change order, notes]
         rows:
-          - [v2.4, "2027-01-19 09:00-09:20", CO-31, "order_status payload adds started_at; rolling restart"]
-          - [v2.3, "2027-01-05 14:00", CO-27, "accepts Idempotency-Key on POST /orders"]
-          - [v2.2, "2026-12-21 10:00", CO-22, "launch"]
+          - [v2.4, "2027-01-19 09:00-09:20", CO-31, "order_status payload adds started_at; rolling restart, brief 503s"]
+          - [v2.3, "2027-01-05 14:00", CO-27, "previous version"]
+  - id: ev-harness-contract
+    component_id: harness-front-door
+    kind: log
+    title: Front door contract notes (POST /orders)
+    available_from: {t_virtual_ms: 0}
+    generator:
+      name: static.lines
+      params:
+        lines:
+          - "POST /orders creates one pilot order per request."
+          - "Since v2.3 (CO-27, 5 Jan): a request carrying an Idempotency-Key seen before is answered with the existing order (200), not a new one."
+          - "Callers should send the same key on every retry of one order."
 
 actions:
   - id: pilot-rollback
     component_id: pilot-agent
     title: Roll back the pilot specialist
-    description: Back to the previous release of the pilot specialist.
+    description: Back to release r11 (before this morning's r12).
     target_kinds: [worker]
     params_schema: {}
     safety_tag: needs_review
