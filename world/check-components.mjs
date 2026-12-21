@@ -15,6 +15,15 @@ const units = new Set(
     ? constraints.allowed.units.map((u) => (typeof u === "string" ? u : u.kind))
     : Object.keys(constraints.allowed.units),
 );
+const scenarioConstraints = JSON.parse(
+  readFileSync(join(here, "reference", "scenario-constraints-software.json"), "utf8"),
+);
+// check kind -> set of unit kinds it applies to
+const checkKinds = new Map(
+  scenarioConstraints.rubric_check_kinds.map((r) => [r.kind, new Set(r.component_kinds)]),
+);
+const checksForKind = (kind) =>
+  [...checkKinds].filter(([, ks]) => ks.has(kind)).map(([k]) => k);
 const connectorKinds = new Set(constraints.domain_vocab.connector_kinds);
 const protocols = new Set(constraints.domain_vocab.protocols);
 
@@ -70,6 +79,21 @@ for (const c of comps) {
   if (!units.has(kind)) errors.push(`${id}: kind '${kind}' not in software units`);
   if (!strip(c.team ?? "")) errors.push(`${id}: no team`);
   if (!strip(c.lane ?? "")) errors.push(`${id}: no lane`);
+
+  // "fix-checkable via": every snake_case token must be a rubric check kind valid on this kind;
+  // "none" is only allowed for kinds with no check kind at all.
+  const fx = strip(c["fix-checkable via"] ?? "");
+  const named = fx.match(/[a-z]+(?:_[a-z]+)+/g) ?? [];
+  const valid = checksForKind(kind);
+  if (!fx) errors.push(`${id}: empty fix-checkable column`);
+  if (/^none\b/.test(fx) && valid.length)
+    errors.push(`${id}: says none, but ${kind} has checks: ${valid.join(", ")}`);
+  if (!/^none\b/.test(fx) && !named.length) errors.push(`${id}: no check kind named`);
+  for (const n of named) {
+    if (!checkKinds.has(n)) errors.push(`${id}: '${n}' is not a rubric check kind`);
+    else if (!checkKinds.get(n).has(kind))
+      errors.push(`${id}: check '${n}' does not apply to kind '${kind}'`);
+  }
 }
 if (comps.length < MIN_COMPONENTS)
   errors.push(`only ${comps.length} components (need >= ${MIN_COMPONENTS})`);
