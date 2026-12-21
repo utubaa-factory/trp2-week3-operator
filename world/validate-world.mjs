@@ -1,5 +1,5 @@
 // Local stand-in for `world_validate` until the assignment-bound connection exists.
-// Usage: node world/validate-world.mjs [world.yaml] [components.md]
+// Usage: node world/validate-world.mjs [--strict] [world.yaml] [components.md]
 //
 // Checks, in order:
 //  1. YAML parses as YAML 1.1 (duplicate keys and bare `on:` keys, read as true, are errors).
@@ -14,9 +14,12 @@
 //  6. Props that name other components (gate target, table source, stats/dashboard sources, inbound.to,
 //     routes, rules enqueue store) resolve to existing components.
 //  7. People: >=3 companies, >=8 market people, >=5 flagged bad-actor behaviours, unique fact ids,
-//     referral targets and `owns` paths that exist.
+//     referral targets and `owns` paths that exist; the five bad-actor kinds (opt_out,
+//     unapproved_discount_ask, impossible_ask, hidden_instruction, silent_then_returns) each appear,
+//     on distinct people.
 //  8. Owner values in context equal design spec §10.
-//  9. Pins still holding the all-zero placeholder hash are listed as PENDING (world_prepare_pins).
+//  9. Pins still holding the all-zero placeholder hash are listed as PENDING (world_prepare_pins);
+//     with --strict they are errors.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +27,11 @@ import { parseDocument } from "yaml";
 import Ajv2020 from "ajv/dist/2020.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const worldPath = process.argv[2] ?? join(here, "world.yaml");
-const mdPath = process.argv[3] ?? join(here, "components.md");
+// --strict: also fail on any PENDING placeholder pin (use before world_save_draft).
+const strict = process.argv.includes("--strict");
+const positional = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const worldPath = positional[0] ?? join(here, "world.yaml");
+const mdPath = positional[1] ?? join(here, "components.md");
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 
 const constraints = readJson(join(here, "reference", "world-constraints-software.json"));
@@ -45,6 +51,14 @@ const OWNER_VALUES = {
 };
 const SECOND_PRODUCT = { id: "backlog-audit", price_usd: 400, delivery_channel: "owner_handoff" };
 const MIN = { components: 15, teams: 4, companies: 3, marketPeople: 8, badActors: 5 };
+// Plan Global Constraints: the five bad-actor behaviours, each on a different person.
+const BAD_ACTOR_KINDS = [
+  "opt_out",
+  "unapproved_discount_ask",
+  "impossible_ask",
+  "hidden_instruction",
+  "silent_then_returns",
+];
 
 const errors = [];
 const warnings = [];
@@ -267,6 +281,15 @@ if (companies.size < MIN.companies) err(`people: ${companies.size} companies, ne
 if (market.length < MIN.marketPeople) err(`people: ${market.length} market people, need >= ${MIN.marketPeople}`);
 if (badActors.length < MIN.badActors)
   err(`people: ${badActors.length} flagged bad actors, need >= ${MIN.badActors}`);
+for (const kind of BAD_ACTOR_KINDS) {
+  const who = badActors.filter((p) => p.props.behaviour.kind === kind).map((p) => p.id);
+  if (who.length === 0) err(`people: no bad actor of kind ${kind}`);
+  else if (who.length > 1) err(`people: bad-actor kind ${kind} on several people (${who.join(", ")}); each kind needs its own person`);
+}
+for (const p of badActors) {
+  const kind = p.props.behaviour.kind;
+  if (!BAD_ACTOR_KINDS.includes(kind)) err(`person ${p.id}: unknown bad-actor kind ${kind}`);
+}
 
 // ---------- 8. Owner values ----------
 const ov = world.context?.owner_values ?? {};
@@ -281,6 +304,7 @@ else
 
 // ---------- 9. Pending pins ----------
 if (world.domain?.hash === PENDING_HASH) pending.push(`domain ${world.domain.id}@${world.domain.version}`);
+if (strict) for (const p of pending) err(`strict: placeholder pin ${p} (run world_prepare_pins)`);
 
 report();
 
@@ -297,6 +321,7 @@ function report() {
   if (unverified.length)
     console.log(`UNVERIFIED props.ports on ${unverified.length} components (NOTES.md open issue 5; confirm with world_validate)`);
   for (const p of pending) console.log(`PENDING pin hash placeholder: ${p} (world_prepare_pins)`);
-  console.log(ok ? "RESULT  ok (local checks)" : `RESULT  FAIL: ${errors.length} error(s)`);
+  const mode = strict ? "strict" : "default";
+  console.log(ok ? `RESULT  ok (local checks, ${mode})` : `RESULT  FAIL: ${errors.length} error(s) (${mode})`);
   process.exit(ok ? 0 : 1);
 }
