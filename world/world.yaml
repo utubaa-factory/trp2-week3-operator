@@ -296,11 +296,11 @@ components:
         owner: agent-core
         quirks: "A webhook delivered twice is stored once; a trigger that fails five times goes to the dead-letter list."
       producers:
-        - {source: mail, task: mail_reply}
-        - {source: schedule, task: heartbeat}
-        - {source: owner, task: owner_decision, channel: delivery}
-        - {source: delivery, task: order_status}
-        - {source: research, task: new_prospect}
+        - {id: mail-mail-reply, per_min: 2, attrs: {source: mail, task: mail_reply}}
+        - {id: schedule-heartbeat, per_min: 1, attrs: {source: schedule, task: heartbeat}}
+        - {id: owner-owner-decision, per_min: 0, attrs: {source: owner, task: owner_decision, channel: delivery}}
+        - {id: delivery-order-status, per_min: 0, attrs: {source: delivery, task: order_status}}
+        - {id: research-new-prospect, per_min: 1, attrs: {source: research, task: new_prospect}}
       mix:
         priority: {normal: 8000, urgent: 2000}
       leads: 30
@@ -320,10 +320,10 @@ components:
         owner: agent-core
         quirks: "A failing row retries with exponential backoff and goes to the dead-letter list after five tries."
       producers:
-        - {source: agent, task: draft}
-        - {source: manual, task: draft}
-        - {source: automated, task: offer}
-        - {source: automated, task: pilot_order}
+        - {id: agent-draft, per_min: 3, attrs: {source: agent, task: draft}}
+        - {id: manual-draft, per_min: 1, attrs: {source: manual, task: draft}}
+        - {id: automated-offer, per_min: 1, attrs: {source: automated, task: offer}}
+        - {id: automated-pilot-order, per_min: 0, attrs: {source: automated, task: pilot_order}}
       mix:
         channel: {email: 8000, calendar: 1500, delivery: 500}
       max_attempts: 5

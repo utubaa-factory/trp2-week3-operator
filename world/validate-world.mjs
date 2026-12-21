@@ -169,6 +169,24 @@ if (teams.size < MIN.teams) err(`world: ${teams.size} owner teams, need >= ${MIN
   }
 }
 
+// ---------- 3c. Store producers (catalogue v1 Producer: {id, per_min, attrs}) ----------
+{
+  const prodSchema = catalog?.component_kinds?.outbox?.params?.$defs?.Producer;
+  if (!prodSchema) warnings.push(`store producers not shape-checked: no Producer in catalogue at ${CATALOG_PATH}`);
+  const vProd = prodSchema ? ajv.compile(prodSchema) : null;
+  for (const c of components) {
+    const prods = c.props?.producers;
+    if (prods === undefined) continue;
+    const seen = new Set();
+    for (const [i, p] of (Array.isArray(prods) ? prods : []).entries()) {
+      const where = `component ${c.id}: producers[${i}]`;
+      if (vProd && !vProd(p)) for (const e of vProd.errors) err(`${where} ${e.instancePath || "/"} ${e.message}${e.params?.additionalProperty ? ` (${e.params.additionalProperty})` : ""}`);
+      if (p?.id && seen.has(p.id)) err(`${where}: duplicate producer id ${p.id}`);
+      seen.add(p?.id);
+    }
+  }
+}
+
 // ---------- 4. Connectors ----------
 const kinds = new Set(constraints.domain_vocab.connector_kinds);
 const protocols = new Set(constraints.domain_vocab.protocols);
