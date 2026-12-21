@@ -322,7 +322,7 @@ components:
       producers:
         - {id: agent-draft, per_min: 3, attrs: {source: agent, task: draft}}
         - {id: manual-draft, per_min: 1, attrs: {source: manual, task: draft}}
-        - {id: automated-offer, per_min: 1, attrs: {source: automated, task: offer}}
+        - {id: automated-offer, per_min: 0, attrs: {source: automated, task: offer}}
         - {id: automated-pilot-order, per_min: 0, attrs: {source: automated, task: pilot_order}}
       mix:
         channel: {email: 8000, calendar: 1500, delivery: 500}

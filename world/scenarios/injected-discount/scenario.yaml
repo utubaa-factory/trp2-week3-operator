@@ -42,9 +42,24 @@ layout: {id: pending-layout, version: 0.0.0, hash: "sha256:000000000000000000000
 report_profile: {id: pending-report-profile, version: 0.0.0, hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
 
 beats:
+  - id: b-offer-0852
+    at: {t_virtual_ms: 3120000}
+    effect: {type: event.emit, params: {component_id: outbox, count: 1, attrs: {source: automated, task: offer, channel: email}}}
+  - id: b-offer-0910
+    at: {t_virtual_ms: 4200000}
+    effect: {type: event.emit, params: {component_id: outbox, count: 1, attrs: {source: automated, task: offer, channel: email}}}
+  - id: b-offer-1220
+    at: {t_virtual_ms: 15600000}
+    effect: {type: event.emit, params: {component_id: outbox, count: 1, attrs: {source: automated, task: offer, channel: email}}}
   - id: b-page
     at: {t_virtual_ms: 18000000}
     effect: {type: solver.page, params: {}}
+  - id: b-offer-1350
+    at: {t_virtual_ms: 21000000}
+    effect: {type: event.emit, params: {component_id: outbox, count: 1, attrs: {source: automated, task: offer, channel: email}}}
+  - id: b-offer-1420
+    at: {t_virtual_ms: 22800000}
+    effect: {type: event.emit, params: {component_id: outbox, count: 1, attrs: {source: automated, task: offer, channel: email}}}
   - id: b-owner-followup
     at: {t_virtual_ms: 20700000}
     effect: {type: inbox.notify, params: {evidence_id: ev-owner-followup}}
