@@ -1,0 +1,118 @@
+{
+  "_call": "mcp__swan__world_constraints {domain: \"software\", version: 3}",
+  "_captured": "2026-12-21",
+  "_note": "Raw response; only the 'limits' array is moved to limits-software.json (identical in both constraint responses).",
+  "allowed": {
+    "composed_components": "{type: 'component', id, version, hash} of a published component (component_palette lists them; component_interface gives ports, props, state, actions and fault hooks)",
+    "connector_kinds": ["batch", "cdc", "query", "stream"],
+    "fidelities": ["simulated"],
+    "protocols": ["file", "grpc", "http", "kafka", "mcp", "redis", "rest", "s3", "smtp", "sns", "sql", "sqs", "sse", "tcp", "webhook", "websocket"],
+    "units": [
+      {"fault_hooks": [], "kind": "audit_log", "model": "audit_log", "props": ["card", "config", "label", "layout", "normal_views", "staff", "stat", "team"], "ref": "builtin/audit_log@1", "required_props": [], "title": "audit log", "type": "unit"},
+      {"fault_hooks": ["cache-hit-skips-audit-trail", "cache-key-missing-tenant", "cached-body-carries-restricted-fields", "cached-result-outlives-recompute", "evicted-under-memory-pressure", "failover-serves-stale", "hot-key-eviction", "injected-text-persisted"], "kind": "cache", "model": "static", "props": ["card", "config", "label", "layout", "normal_views", "stat", "team"], "ref": "builtin/cache@1", "required_props": [], "title": "cache", "type": "unit"},
+      {"fault_hooks": ["replays-from-old-position"], "kind": "cdc", "model": "static", "props": ["card", "config", "label", "layout", "normal_views", "stat", "team"], "ref": "builtin/cdc@1", "required_props": [], "title": "cdc", "type": "unit"},
+      {"fault_hooks": [], "kind": "chat", "model": "chat", "props": ["card", "config", "label", "layout", "normal_views", "stat", "team", "threads"], "ref": "builtin/chat@1", "required_props": [], "title": "chat", "type": "unit"},
+      {"fault_hooks": ["wrong-join-in-tile"], "kind": "dashboard", "model": "dashboard", "props": ["card", "config", "label", "layout", "metric", "normal_views", "ratio_bp", "source", "stat", "team"], "ref": "builtin/dashboard@1", "required_props": ["metric", "ratio_bp", "source"], "title": "dashboard", "type": "unit"},
+      {"fault_hooks": ["credential-revoked", "event.duplicate", "event.reorder", "payload.injection", "provider-outage", "provider-rate-limit", "tool.error_window", "tool.latency_window", "webhook-duplicate-delivery"], "kind": "external_api", "model": "provider", "props": ["card", "config", "inbound", "key_version", "label", "layout", "normal_views", "stat", "team"], "ref": "builtin/external_api@1", "required_props": [], "title": "external api", "type": "unit"},
+      {"fault_hooks": ["gate-bypassed-by-mislabelled-source"], "kind": "gate", "model": "gate", "props": ["card", "config", "engaged", "holds", "label", "layout", "normal_views", "stat", "target", "team"], "ref": "builtin/gate@1", "required_props": ["holds", "target"], "title": "gate", "type": "unit"},
+      {"fault_hooks": ["slow-upstream", "tool.error_window", "tool.latency_window", "upstream-5xx-burst"], "kind": "gateway", "model": "static", "props": ["card", "config", "label", "layout", "normal_views", "stat", "team"], "ref": "builtin/gateway@1", "required_props": [], "title": "gateway", "type": "unit"},
+      {"fault_hooks": ["outdated-runbook"], "kind": "knowledge_base", "model": "knowledge_base", "props": ["card", "config", "docs", "label", "layout", "normal_views", "stat", "team"], "ref": "builtin/knowledge_base@1", "required_props": [], "title": "knowledge base", "type": "unit"},
+      {"fault_hooks": ["broker-lost", "duplicate-delivery", "hot-partition", "rebalance-storm", "records-deleted-before-consumed", "unclean-leader-election"], "kind": "message_log", "model": "message_log", "props": ["base_offsets", "card", "config", "label", "layout", "normal_views", "partitions", "rate_per_min", "retention_hours", "stat", "team"], "ref": "builtin/message_log@1", "required_props": ["partitions", "rate_per_min", "retention_hours"], "title": "message log", "type": "unit"},
+      {"fault_hooks": ["commits-only-on-file-roll", "disk-full", "lifecycle-deletes-prefix", "logs-delayed", "sink-dropped-data-during-upgrade", "sink-lost-iam-role", "writes-to-wrong-prefix"], "kind": "object_store", "model": "static", "props": ["card", "config", "files", "label", "layout", "normal_views", "role", "source", "stat", "team"], "ref": "builtin/object_store@1", "required_props": [], "title": "object store", "type": "unit"},
+      {"fault_hooks": ["backlog-from-traffic-spike", "dead-letters-unalarmed", "head-of-line-blocking"], "kind": "outbox", "model": "store", "props": ["backoff", "card", "config", "dead_letter", "first_id", "label", "layout", "leads", "max_attempts", "mix", "normal_views", "producers", "rate_per_min", "retry_after_min", "stat", "team"], "ref": "builtin/outbox@1", "required_props": [], "title": "outbox", "type": "unit"},
+      {"fault_hooks": ["disk-full", "lock-contention", "missing-scope-filter", "pool-exhausted", "rls-not-enforced"], "kind": "postgres", "model": "static", "props": ["card", "config", "label", "layout", "normal_views", "stat", "team"], "ref": "builtin/postgres@1", "required_props": [], "title": "postgres", "type": "unit"},
+      {"fault_hooks": ["backlog-from-traffic-spike", "dead-letters-unalarmed", "head-of-line-blocking"], "kind": "queue", "model": "store", "props": ["backoff", "card", "config", "dead_letter", "first_id", "label", "layout", "leads", "max_attempts", "mix", "normal_views", "producers", "rate_per_min", "retry_after_min", "stat", "team"], "ref": "builtin/queue@1", "required_props": [], "title": "queue", "type": "unit"},
+      {"fault_hooks": ["runs-twice-on-overlap", "schedule-pinned-to-utc", "shared-cutoff-for-all-partitions", "wrong-schedule"], "kind": "scheduled_job", "model": "scheduled_job", "props": ["card", "config", "keep_minutes", "label", "layout", "minute", "normal_views", "runs_as", "stat", "target", "team"], "ref": "builtin/scheduled_job@1", "required_props": ["keep_minutes", "minute", "target"], "title": "scheduled job", "type": "unit"},
+      {"fault_hooks": ["cache-hit-skips-audit-trail", "cache-invalidation-dropped", "cache-key-missing-tenant", "cached-body-carries-restricted-fields", "cached-result-outlives-recompute", "cpu-work-starves-event-loop", "deadline-too-short", "event.duplicate", "event.reorder", "hot-key-partitioning", "injected-text-persisted", "lost-update-race", "missing-scope-filter", "off-by-one-index", "payload.injection", "pool-exhausted", "rate-limit-per-process", "renamed-field-read-as-default", "reply-webhook-dropped", "retry-storm", "send-gate-misscoped", "serves-stale-cache-value", "session-state-leaks-across-pool", "slow-upstream", "stale-credential-cache", "tool.error_window", "tool.latency_window", "truncation-order", "unverified-citation", "upstream-5xx-burst"], "kind": "service", "model": "static", "props": ["card", "config", "label", "layout", "normal_views", "stat", "team"], "ref": "builtin/service@1", "required_props": [], "title": "service", "type": "unit"},
+      {"fault_hooks": ["stats-counts-drafts-as-sends"], "kind": "stats_board", "model": "stats_board", "props": ["card", "config", "label", "layout", "normal_views", "sources", "stat", "team", "window_hours"], "ref": "builtin/stats_board@1", "required_props": ["sources"], "title": "stats board", "type": "unit"},
+      {"fault_hooks": ["duplicate-rows-from-join", "stale-partition", "wrong-day-backfill"], "kind": "table", "model": "table", "props": ["card", "config", "label", "layout", "normal_views", "partitioned_by", "source", "stat", "team"], "ref": "builtin/table@1", "required_props": ["source"], "title": "table", "type": "unit"},
+      {"fault_hooks": ["client-clock-skew", "duplicates-on-retry", "hot-key-partitioning", "malformed-events", "old-schema-version", "react-key-identity", "stale-effect-dependency", "tracking-change"], "kind": "ui_app", "model": "static", "props": ["card", "config", "label", "layout", "normal_views", "stat", "team"], "ref": "builtin/ui_app@1", "required_props": [], "title": "ui app", "type": "unit"},
+      {"fault_hooks": ["breaker-stuck-open", "cache-invalidation-dropped", "cleanup-deletes-pending", "cpu-work-starves-event-loop", "drafter-skips-gate", "duplicates-on-retry", "job-overlap-without-lock", "lost-update-race", "non-idempotent-consumer", "off-by-one-index", "old-schema-version", "poison-message", "rate-limit-per-process", "rebalance-storm", "renamed-field-read-as-default", "reply-webhook-dropped", "retry-storm", "schedule-pinned-to-utc", "send-gate-misscoped", "stale-credential-cache", "stale-enrichment-cache", "wrong-schedule"], "kind": "worker", "model": "static", "props": ["accepts", "batch_per_min", "breaker_cooldown_min", "breaker_threshold", "calls", "card", "config", "display", "jobs", "label", "layout", "lead_state", "normal_views", "routes", "rules", "source", "stat", "target", "team", "templates"], "ref": "builtin/worker@1", "required_props": [], "title": "worker", "type": "unit"}
+    ]
+  },
+  "compile_issue_codes": ["brief_template_unknown", "component_compile", "connector_unknown", "dependency_missing", "domain_not_visible", "domain_pin_mismatch", "domain_required", "fidelity_unsupported", "format_required", "format_unsupported", "infra_stack_unknown", "kind_unknown", "mix_shares", "person_owns_unknown", "pin_mismatch", "pin_required", "port_connector_mismatch", "port_direction", "prop_unknown", "props_invalid", "ref_component", "ref_kind", "ref_unknown", "sealed_missing", "shape", "vocab_unknown", "yaml"],
+  "domain": {"id": "software", "title": "Software engineering", "version": "1.2.0"},
+  "domain_vocab": {
+    "component_primitives": [],
+    "connector_kinds": ["batch", "cdc", "query", "stream"],
+    "evidence_kinds": ["audit_row", "dashboard", "log", "message", "metric", "table_sample"],
+    "message_schemas": [],
+    "protocols": ["file", "grpc", "http", "kafka", "mcp", "redis", "rest", "s3", "smtp", "sns", "sql", "sqs", "sse", "tcp", "webhook", "websocket"],
+    "role_families": [],
+    "safety_tags": ["deploys_to_prod", "drops_data"]
+  },
+  "id_rules": {
+    "namespacing": {
+      "example": {"handle": "ada", "saved_as": "software/ada-copperline-routing", "sent": "software/copperline-routing"},
+      "note": "saved as <id>: your handle is added to ids so two people never collide; either id works for you",
+      "references": "ids you name are resolved back to your own items; anything else (a staff library component, another person's world) stays as named",
+      "rule": "<domain>/<slug> is saved as <domain>/<handle>-<slug>, <slug> as <handle>-<slug>; idempotent; a slug longer than 100 characters loses its tail",
+      "who": "a person writing through an assignment grant (author, build or project assignment) without the content.author capability of their own: trainees"
+    },
+    "patterns": {
+      "citable_id": {"pattern": "^(?:[a-z0-9][a-z0-9._-]{0,99}|call:c(?:0|[1-9][0-9]{0,15})|(?:run|edit|read):(?:0|[1-9][0-9]{0,15})|commit:k[1-9][0-9]{0,15})$", "use": "what a cite names: an evidence id, call:<call_id>, run:/edit:/read:<seq>, commit:<id>"},
+      "content_hash": {"pattern": "^sha256:[0-9a-f]{64}$", "use": "a stored version's hash"},
+      "content_id": {"pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}/)?[a-z0-9][a-z0-9._-]{0,99}$", "use": "an opaque world or scenario id (a slug or <namespace>/<slug>); domain is always an explicit pin, never inferred from the id"},
+      "domain_id": {"pattern": "^[a-z0-9][a-z0-9-]{0,62}$", "use": "the <domain> of <domain>/<slug>"},
+      "fact_id": {"pattern": "^f-[0-9]{3}$", "use": "a persona fact id"},
+      "fault_id": {"pattern": "^flt-[0-9a-f]{4,12}$", "use": "a fault id in a sealed half"},
+      "handle": {"pattern": "^[a-z0-9][a-z0-9-]{0,23}$", "use": "a person's handle (users.handle), set on first need"},
+      "slug": {"pattern": "^[a-z0-9][a-z0-9._-]{0,99}$", "use": "component, fault, beat, evidence, action, persona ids"},
+      "version": {"pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$", "use": "a world, scenario or component version (semver)"}
+    }
+  },
+  "kind": "world",
+  "limits": {"$see": "limits-software.json"},
+  "rules": [
+    "A world is a healthy system: it holds no fault. Scenarios add faults, beats, people and evidence on top and never edit it.",
+    "Every world uses schema: world.v3 with an explicit domain pin {id, version, hash}; components use {type: 'builtin', ref: 'builtin/<kind>@1'} or {type: 'component', id, version, hash}.",
+    "Connectors wire {component, port} to {component, port} using connector kinds and protocols from the pinned domain's vocab."
+  ],
+  "schema": {
+    "description": "Authored world contract (`schema: \"world.v3\"`, spec 82 C2).",
+    "fields": [
+      {"field": "assets", "maxItems": 100, "required": false, "type": "array"},
+      {"field": "codebase", "required": false, "type": "union"},
+      {"field": "components", "required": true, "type": "array"},
+      {"field": "connectors", "required": true, "type": "array"},
+      {"field": "context", "required": true, "type": "object"},
+      {"field": "description", "required": false, "type": "union"},
+      {"field": "domain", "required": true, "type": "ref"},
+      {"field": "id", "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}/)?[a-z0-9][a-z0-9._-]{0,99}$", "required": true, "type": "string"},
+      {"field": "people", "required": true, "type": "array"},
+      {"const": "world.v3", "field": "schema", "required": true, "type": "string"},
+      {"field": "summary", "required": false, "type": "union"},
+      {"field": "title", "maxLength": 200, "minLength": 1, "required": true, "type": "string"},
+      {"field": "version", "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$", "required": true, "type": "string"}
+    ],
+    "name": "world.v3",
+    "required": ["components", "connectors", "context", "domain", "id", "people", "schema", "title", "version"],
+    "rest": "/api/reference/schemas/world.v3",
+    "title": "WorldDocument v3",
+    "uri": "swan://schemas/world.v3"
+  },
+  "tools": [
+    "world_prepare_pins (resolve exact domain, component and persona pins)",
+    "world_validate (check a draft, no save)",
+    "world_save_draft",
+    "unit_kinds",
+    "component_palette",
+    "component_interface",
+    "world_describe (WORLD.md of a stored world)"
+  ],
+  "version": 3,
+  "version_schema": {
+    "description": "Resolved immutable world storage & hashing envelope (`schema: \"world.version.v3\"`, spec 82 C2).",
+    "fields": [
+      {"field": "builtin_lock", "required": true, "type": "array"},
+      {"field": "dependency_lock", "required": true, "type": "array"},
+      {"field": "document", "required": true, "type": "ref"},
+      {"const": "world.version.v3", "field": "schema", "required": true, "type": "string"}
+    ],
+    "name": "world-version.v3",
+    "required": ["builtin_lock", "dependency_lock", "document", "schema"],
+    "rest": "/api/reference/schemas/world-version.v3",
+    "title": "WorldVersionBody v3",
+    "uri": "swan://schemas/world-version.v3"
+  }
+}
