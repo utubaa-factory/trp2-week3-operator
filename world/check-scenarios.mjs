@@ -51,7 +51,7 @@ const world = loadYaml(join(here, "world.yaml"), errors);
 const comps = new Map((world?.components ?? []).map((c) => [c.id, c]));
 const kindOf = (id) => comps.get(id)?.use?.ref?.match(/^builtin\/([a-z_]+)@/)?.[1];
 const connectorIds = new Set((world?.connectors ?? []).map((c) => c.id));
-const personIds = new Set((world?.people ?? []).map((p) => p.id));
+const personIds = new Set((world?.context?.people ?? []).map((p) => p.id));
 // A standing job's key is `id` (catalogue StandingJob); `name` is accepted only so an old world
 // still resolves here, and validate-world.mjs rejects it.
 const jobId = (j) => j?.id ?? j?.name;
@@ -124,7 +124,11 @@ for (const dir of dirs) {
   if (!vPublic(pub)) for (const e of vPublic.errors) err(`${S} public schema ${e.instancePath || "/"} ${e.message}`);
   if (!vSealed(sealed)) for (const e of vSealed.errors) err(`${S} sealed schema ${e.instancePath || "/"} ${e.message}`);
   if (pub.id !== dir && !String(pub.id).endsWith(`/${dir}`)) err(`${S} id ${pub.id} does not match its directory (id_dir_mismatch)`);
-  if (pub.world_ref?.id !== world?.id || pub.world_ref?.version !== world?.version)
+  // The server prefixes the author's handle: software/<handle>-<world name>.
+  const [refDomain, refName] = String(pub.world_ref?.id).split("/");
+  const [wDomain, wName] = String(world?.id).split("/");
+  const sameWorld = refDomain === wDomain && (refName === wName || refName?.endsWith(`-${wName}`));
+  if (!sameWorld || pub.world_ref?.version !== world?.version)
     err(`${S} world_ref ${pub.world_ref?.id}@${pub.world_ref?.version} is not world.yaml ${world?.id}@${world?.version}`);
   (function walk(n, p) {
     if (Array.isArray(n)) n.forEach((v, i) => walk(v, `${p}[${i}]`));

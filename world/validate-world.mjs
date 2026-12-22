@@ -100,7 +100,8 @@ if (!validate(world))
 
 const components = Array.isArray(world.components) ? world.components : [];
 const connectors = Array.isArray(world.connectors) ? world.connectors : [];
-const people = Array.isArray(world.people) ? world.people : [];
+// The server format keeps the top-level `people` list empty; the market lives in context.people.
+const people = (world.context?.people ?? []).map((p) => ({ ...p, props: p }));
 const byId = new Map(components.map((c) => [c.id, c]));
 
 // ---------- 3. Components vs units ----------
