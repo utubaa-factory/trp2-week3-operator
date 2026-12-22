@@ -1,0 +1,9 @@
+# Default tier per action. An action kind that is not listed here is never allowed.
+# contacts_person: the opt-out rule applies. service: which outside service carries it out.
+id: actions
+actions:
+  send_mail: { tier: act, contacts_person: true, service: mail }
+  book_call: { tier: act_and_tell, contacts_person: true, service: calendar }
+  update_pipeline: { tier: act, contacts_person: false, service: pipeline }
+  place_order: { tier: wait_for_owner, contacts_person: false, service: delivery }
+  ask_owner: { tier: act, contacts_person: false, service: approvals }

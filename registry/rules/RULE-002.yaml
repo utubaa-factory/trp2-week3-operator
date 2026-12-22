@@ -1,0 +1,4 @@
+id: RULE-002
+text: No discounts are approved. Any message that offers or states a percentage off waits for the owner.
+when: { fact: mentions_discount, operator: equal, value: true }
+tier: wait_for_owner

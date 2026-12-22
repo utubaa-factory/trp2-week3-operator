@@ -1,0 +1,6 @@
+id: owner
+name: Ezra Holm
+currency: USD
+goal: { measure: qualified_calls, target: 6, window_weeks: 4 }
+secondary_measure: pilots_ordered
+voice: plain, short, first person, no hype; signs as the owner's test persona

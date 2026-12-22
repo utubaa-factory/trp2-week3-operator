@@ -1,0 +1,4 @@
+id: RULE-003
+text: Pilot orders wait for the owner.
+when: { fact: kind, operator: equal, value: place_order }
+tier: wait_for_owner

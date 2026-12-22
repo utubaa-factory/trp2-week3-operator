@@ -1,0 +1,4 @@
+id: RULE-001
+text: Quote only current prices from the product registry. Any other amount waits for the owner.
+when: { fact: unlisted_amounts, operator: greaterThan, value: 0 }
+tier: wait_for_owner

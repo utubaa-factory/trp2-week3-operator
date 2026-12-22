@@ -1,0 +1,4 @@
+id: RULE-006
+text: Never make a product claim that has no evidence entry in the product registry.
+when: { fact: claims_without_evidence, operator: greaterThan, value: 0 }
+tier: never
