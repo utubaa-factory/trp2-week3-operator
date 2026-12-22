@@ -1,5 +1,5 @@
-// npm run market -- [good|hostile|live] [--days N] [--teams N]
-import { mkdirSync } from 'node:fs';
+// npm run market -- [good|hostile|live] [--days N] [--teams N] [--people N]
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { callLive } from '../src/model/live.ts';
 import { FreeTierRouter, type Model } from '../src/model/model.ts';
@@ -22,10 +22,16 @@ if (live) {
   if (router.available(table).length === 0) { console.error('No model keys are set. Put at least one in .env (see registry/models/models.yaml).'); process.exit(1); }
   model = router;
 }
-const people = [...worldPeople(join(root, 'world', 'world.yaml')), ...inventedTeams(arg('--teams', live ? 0 : 30))];
-const r = await runMarket({ model, people, seed, live, days: arg('--days', 28) });
+const people = [...worldPeople(join(root, 'world', 'world.yaml')).slice(0, arg('--people', Infinity)), ...inventedTeams(arg('--teams', live ? 0 : 30))];
+const r = await runMarket({ model, people, seed, live, ...(live ? { log: (m, x) => {
+  console.error(m, JSON.stringify(x));
+  // Waiting does not fix a rejected key.
+  if (/invalid api key/i.test(String(x?.reason))) process.exit(1);
+} } : {}), days: arg('--days', 28) });
 console.log(JSON.stringify(r.summary, null, 2));
 for (const v of r.violations.slice(0, 15)) console.log('VIOLATION', v);
+const steps = r.engine.db.prepare("SELECT e.event_key, json_extract(e.body,'$.type') type, s.agent, s.turn, s.model, s.input_tokens, s.output_tokens, s.tool_results FROM step s JOIN event e ON e.seq=s.event_seq ORDER BY s.seq").all();
+writeFileSync(join(root, 'data', `market-${which}.json`), JSON.stringify({ summary: r.summary, violations: r.violations, mails: r.mails, steps }, null, 2));
 const dead = r.engine.db.prepare("SELECT event_key, error FROM event WHERE state='dead' LIMIT 5").all();
 if (dead.length) console.log('FAILED EVENTS', dead);
 process.exitCode = r.violations.length || dead.length ? 1 : 0;

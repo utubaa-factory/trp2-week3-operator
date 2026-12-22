@@ -17,6 +17,7 @@ export type MarketOptions = {
   model: Model; people: Persona[]; seed: Seed; days?: number; dbPath?: string; stopOnDay?: number;
   /** Real time to wait while events are deferred for model capacity; scripted runs use a fake clock instead. */
   live?: boolean;
+  log?: (msg: string, extra?: Record<string, unknown>) => void;
 };
 
 /**
@@ -86,7 +87,7 @@ export async function runMarket(o: MarketOptions): Promise<MarketResult> {
   };
 
   const db = openDb(o.dbPath ?? ':memory:');
-  const engine = new EngineClass(db, { seed: o.seed, services, handler: team(o.model), ...(o.live ? {} : { now: () => wall }) });
+  const engine = new EngineClass(db, { seed: o.seed, services, handler: team(o.model), ...(o.log ? { log: o.log } : {}), ...(o.live ? {} : { now: () => wall }) });
   engine.sessions.start(SESSION, {}, 0);
 
   o.people.forEach((p, i) => later((i % 72) * HOUR, `prospect-${p.id}`, { type: 'prospect_added', prospect: { id: p.id, name: p.name, email: p.email, company: p.company, role: p.role, notes: p.notes } }));
