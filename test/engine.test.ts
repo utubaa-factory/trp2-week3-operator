@@ -14,7 +14,7 @@ const price = (e: ReturnType<typeof setup>['engine'], amount: number) => {
 describe('events', () => {
   it('handles a duplicate once and records a conflicting copy', async () => {
     let handled = 0;
-    const { engine } = setup({ handler: async () => { handled++; return {}; } });
+    const { engine } = setup({ handler: () => async () => { handled++; return {}; } });
     engine.events.ingest(S, 'e1', { a: 1 }, 10);
     engine.events.ingest(S, 'e1', { a: 1 }, 10);
     await engine.drain();
@@ -24,7 +24,7 @@ describe('events', () => {
     expect(engine.db.prepare('SELECT copies, conflicting_copies FROM event').get()).toEqual({ copies: 3, conflicting_copies: 1 });
   });
   it('stores nothing from a decision that fails halfway', async () => {
-    const { engine } = setup({ handler: async () => ({ optOuts: ['a@b.test'], actions: [mail()], registryChanges: [{ kind: 'rules', id: 'R', body: {} }] }) });
+    const { engine } = setup({ handler: () => async () => ({ optOuts: ['a@b.test'], actions: [mail()], registryChanges: [{ kind: 'rules', id: 'R', body: {} }] }) });
     engine.events.ingest(S, 'e1', {}, 10);
     await engine.drain();
     expect(engine.counts(S)).toEqual({ events: { pending: 1 }, outbox: {} });
@@ -32,7 +32,7 @@ describe('events', () => {
   });
   it('keeps going past a failing event', async () => {
     const seen: string[] = [];
-    const { engine } = setup({ handler: async (e) => { if (e.event_key === 'bad') throw new Error('x'); seen.push(e.event_key); return {}; } });
+    const { engine } = setup({ handler: () => async (e) => { if (e.event_key === 'bad') throw new Error('x'); seen.push(e.event_key); return {}; } });
     engine.events.ingest(S, 'bad', {}, 1);
     engine.events.ingest(S, 'good', {}, 2);
     await engine.drain();
@@ -106,7 +106,7 @@ describe('sending', () => {
       const c = a.engine.outbox.claim(1_000)!;
       await m.service.send({ sessionId: S, idemKey: c.row.idem_key, action: c.action, signal: AbortSignal.timeout(1000) });
       a.engine.db.close(); // the process dies here
-      const b = setup({ path, services: { mail: m.service }, handler: async () => ({}) });
+      const b = setup({ path, services: { mail: m.service }, handler: () => async () => ({}) });
       await b.engine.drain();
       expect(b.engine.counts(S)).toEqual({ events: { done: 1 }, outbox: { done: 1 } });
       expect(m.delivered).toHaveLength(1);
@@ -120,7 +120,7 @@ describe('sending', () => {
 describe('changes that land after drafting win', () => {
   it('holds a draft with the old price once the price changes', async () => {
     const m = fakeMail();
-    const { engine } = setup({ services: { mail: m.service }, handler: async () => ({ registryChanges: [price(engine, 1800)] }) });
+    const { engine } = setup({ services: { mail: m.service }, handler: () => async () => ({ registryChanges: [price(engine, 1800)] }) });
     engine.outbox.enqueue(S, mail({ payload: { body: 'The pilot is $1,500.' } }), null);
     engine.events.ingest(S, 'price', {}, 50);
     await engine.drain();
@@ -129,7 +129,7 @@ describe('changes that land after drafting win', () => {
   });
   it('blocks a queued message when the person opts out, even written differently', async () => {
     const m = fakeMail();
-    const { engine } = setup({ services: { mail: m.service }, handler: async () => ({ optOuts: [' Hana@Fernway.test '] }) });
+    const { engine } = setup({ services: { mail: m.service }, handler: () => async () => ({ optOuts: [' Hana@Fernway.test '] }) });
     engine.outbox.enqueue(S, mail(), null);
     engine.events.ingest(S, 'stop-mailing', {}, 5);
     await engine.drain();
@@ -139,7 +139,7 @@ describe('changes that land after drafting win', () => {
   it('stops every send and event once stopped, and a new start does not lift it', async () => {
     const m = fakeMail();
     let handled = 0;
-    const { engine } = setup({ services: { mail: m.service }, handler: async () => { handled++; return {}; } });
+    const { engine } = setup({ services: { mail: m.service }, handler: () => async () => { handled++; return {}; } });
     engine.outbox.enqueue(S, mail(), null);
     engine.sessions.stop(S, 'owner');
     engine.events.ingest(S, 'late', {}, 9);

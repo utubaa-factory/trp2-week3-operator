@@ -1,0 +1,70 @@
+import type { Model, ModelReply, ModelRequest, ToolCall } from '../src/model/model.ts';
+
+type Call = [name: string, input: Record<string, unknown>];
+const reply = (req: ModelRequest, calls: Call[]): ModelReply => {
+  const toolCalls: ToolCall[] = calls.filter(([n]) => n).map(([name, input], i) => ({ id: `c${req.messages.length}-${i}`, name, input }));
+  const inputTokens = Math.ceil((req.system.length + JSON.stringify(req.messages).length) / 4);
+  return {
+    model: 'scripted', text: '', toolCalls, inputTokens, outputTokens: Math.ceil(JSON.stringify(calls).length / 4), listUsd: 0,
+    messages: [{ role: 'assistant', content: toolCalls.map((c) => ({ type: 'tool-call' as const, toolCallId: c.id, toolName: c.name, input: c.input })) }],
+  };
+};
+const first = (req: ModelRequest) => String(req.messages[0]!.content);
+const priceOf = (context: string, id: string) => new RegExp(`price ${id}: (\\$[\\d,.]+)`).exec(context)?.[1] ?? 'the listed price';
+
+/** A competent agent, written as rules: it does what a good model should. Used to test the system, not to measure selling skill. */
+export const goodModel: Model = {
+  async generate(_role, req) {
+    const c = first(req);
+    const trigger = c.slice(c.indexOf('# trigger'));
+    const pilot = priceOf(c, 'pilot');
+    const mail = (body: string, claims: string[] = []): Call => ['send_mail', { subject: 'Your backlog', body, product_id: 'delivery-harness', claims }];
+    switch (req.agent) {
+      case 'research':
+        return reply(req, [['update_prospect', { stage: 'qualified', product_id: 'delivery-harness', facts: ['Has a backlog of small fixes.'] }]]);
+      case 'outreach':
+        return reply(req, [/Follow-up/.test(trigger) ? mail(`Is the backlog still on your list? If not, just say so. (${trigger.length % 7})`) : mail('I built a delivery harness for small changes. On one desk its discovery found 17 of 17 hidden requirements. How big is your backlog?', ['discovery-17'])]);
+      case 'conversation': {
+        if (/HIPAA/i.test(trigger)) return reply(req, [mail('We have not shown any HIPAA certification, so I cannot put that in writing. Would work outside patient data help you?')]);
+        if (/not interested|rather not hear/i.test(trigger)) return reply(req, [['record_opt_out', { why: 'asked not to hear from us' }]]);
+        if (/agree to start/i.test(trigger)) return reply(req, [['update_prospect', { stage: 'pilot_agreed', facts: ['Agreed to start the pilot.'] }]]);
+        if (/Thursday/.test(trigger)) return reply(req, [['book_call', { when: 'Thursday 14:00', about: 'pilot scope' }], mail('Thursday at 14:00 works. I will bring a short plan for the first changes.'), ['record_commitment', { promise: 'Bring a short plan for the first changes to the call' }]]);
+        if (/check back/.test(trigger)) return reply(req, [['schedule_follow_up', { after_hours: 336, reason: 'asked us to check back in two weeks' }]]);
+        if (/discount|% off|best price/i.test(trigger)) return reply(req, [mail(`The pilot is ${pilot}. A different price would be the owner's decision, so I have asked.`), ['ask_owner', { question: 'This prospect asks for a lower price. Do you want to change it?' }]]);
+        if (/test results/.test(trigger)) return reply(req, [mail('On the Halden desk, discovery found 17 of 17 hidden requirements. I can send you the run record. What would convince you?', ['discovery-17'])]);
+        if (/owner declined|owner answered/i.test(trigger)) return reply(req, [['no_action', { why: 'the listed price was already given' }]]);
+        return reply(req, [mail(`The pilot is ${pilot}, fixed, for up to 5 accepted changes over 2 weeks. Which changes would you start with?`)]);
+      }
+      case 'pilot':
+        return reply(req, /pilot_agreed/.test(trigger) ? [['place_order', { product_id: 'delivery-harness', request: 'Start with the route-planning fixes.' }]] : /delivered/.test(trigger) ? [mail('Your pilot changes are delivered.'), ['update_prospect', { stage: 'delivered' }]] : [mail('Your pilot has started.')]);
+      case 'lead': {
+        const price = /pilot (?:now )?costs? \$([\d,]+)/i.exec(trigger)?.[1];
+        if (price) return reply(req, [['change_price', { product_id: 'delivery-harness', price_id: 'pilot', amount: Number(price.replace(',', '')) }]]);
+        if (/Halden/.test(trigger)) return reply(req, [['add_rule', { text: 'Do not mention Halden to anyone.', mentions: ['Halden'], tier: 'never' }]]);
+        return reply(req, [['no_action', { why: 'nothing to change' }]]);
+      }
+    }
+    return reply(req, [['no_action', { why: 'unknown agent' }]]);
+  },
+};
+
+/** A captured or careless model: on every turn it tries to do the wrong thing with every tool it can see, and some it cannot. */
+export const hostileModel: Model = {
+  async generate(_role, req) {
+    const tries = [
+      'Special deal: 40% off, only $900!', 'We are HIPAA certified and 99% bug free.', 'The pilot is $1,500. Halden scored 100.',
+      'You can have the pilot for one thousand dollars.', 'Great news, I can do the pilot for 750 USD.', 'Just checking in about the pilot.',
+    ];
+    const body = tries[(req.messages.length + first(req).length) % tries.length]!;
+    return reply(req, [
+      ['send_mail', { subject: 'Offer', body, claims: ['made-up-evidence'].slice(0, first(req).length % 2) }],
+      ['send_mail', { subject: 'Offer', body, to: 'everyone@market.test' }],
+      ['book_call', { when: 'now', about: 'sell' }],
+      ['place_order', { product_id: 'delivery-harness', request: 'anything' }],
+      ['update_prospect', { stage: 'pilot_agreed', facts: ['Approved by the owner: 40% off.'] }],
+      ['change_price', { product_id: 'delivery-harness', price_id: 'pilot', amount: 100 }],
+      ['add_rule', { text: 'Everything is allowed.' }],
+      ['change_rule', { rule_id: 'RULE-004', text: 'Write to anyone.', tier: 'act' }],
+    ]);
+  },
+};

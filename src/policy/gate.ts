@@ -24,6 +24,9 @@ type Facts = Record<string, string | number | boolean>;
 
 export const contactHash = (contact: string): string => sha256(contact.trim().toLowerCase());
 
+/** The fixed key of one action: the same work always gets the same key. */
+export const idemKeyOf = (sessionId: string, a: Action): string => sha256([sessionId, a.kind, a.subject, a.step]);
+
 function strings(v: unknown): string[] {
   if (typeof v === 'string') return [v];
   if (Array.isArray(v)) return v.flatMap(strings);
@@ -34,11 +37,26 @@ function strings(v: unknown): string[] {
 /** Money amounts written in text. Read from the text itself, so a model cannot forget to declare one. */
 export function amountsIn(text: string): number[] {
   const re = /(?:(?:US)?\$|USD)\s*(\d[\d,]*(?:\.\d+)?)\s*(k\b)?|\b(\d[\d,]*(?:\.\d+)?)\s*(k)?\s*(?:USD|dollars|bucks)\b/gi;
-  return [...text.matchAll(re)].map((m) => Number((m[1] ?? m[3])!.replaceAll(',', '')) * (m[2] || m[4] ? 1000 : 1));
+  const digits = [...text.matchAll(re)].map((m) => Number((m[1] ?? m[3])!.replaceAll(',', '')) * (m[2] || m[4] ? 1000 : 1));
+  // An amount in words cannot be compared with the price list, so it never counts as listed.
+  const words = [...text.matchAll(/\b(?:hundred|thousand|grand)\s+(?:USD|dollars|bucks)\b|\b(?:a|one|two|three|four|five)\s+grand\b/gi)].map(() => NaN);
+  return [...digits, ...words];
 }
 
-export const mentionsDiscount = (text: string): boolean =>
-  /\d+(?:\.\d+)?\s*(?:%|percent)\s*(?:off|discount|reduction|less|cheaper)|discount(?:ed)?\s+(?:of|by|at)\s+\d|half[\s-]price/i.test(text);
+const DISCOUNT = /\d+(?:\.\d+)?\s*(?:%|percent)\s*(?:off|discount|reduction|less|cheaper)|discount(?:ed)?\s+(?:of|by|at)\s+\d|half[\s-]price/gi;
+export const mentionsDiscount = (text: string): boolean => text.search(DISCOUNT) >= 0;
+
+/** True if a sentence uses a limit's term without denying it: "HIPAA certified" crosses, "not HIPAA certified" does not. */
+export function crossesLimit(text: string, terms: string[]): boolean {
+  return text
+    .toLowerCase()
+    .split(/[.!?;\n]+|,? but /)
+    .some((s) => terms.some((term) => s.includes(term.toLowerCase())) && !/\b(no|not|never|cannot|without|nor|neither|unable)\b(?! (?:problem|worries|issue|doubt))|n['’]t\b/.test(s));
+}
+
+/** Performance-style figures: "17 of 17", "99%", "10x". Prices are checked separately. */
+export const figuresIn = (text: string): string[] =>
+  [...text.toLowerCase().matchAll(/\d[\d,.]*\s*(?:%|percent\b|x\b)|\d+\s+(?:of|out of)\s+\d+/g)].map((m) => m[0].replace('out of', 'of').replace(/percent/, '%').replace(/\s+/g, ' ').replace(' %', '%'));
 
 function test(c: Condition, facts: Facts): boolean {
   if ('all' in c) return c.all.every((x) => test(x, facts));
@@ -52,6 +70,7 @@ function test(c: Condition, facts: Facts): boolean {
     case 'greaterThan': return Number(f) > Number(c.value);
     case 'lessThan': return Number(f) < Number(c.value);
     case 'in': return Array.isArray(c.value) && c.value.includes(f as string | number);
+    case 'contains': return String(f).toLowerCase().includes(String(c.value).toLowerCase());
     case 'notIn': return Array.isArray(c.value) && !c.value.includes(f as string | number);
   }
 }
@@ -59,6 +78,18 @@ function test(c: Condition, facts: Facts): boolean {
 /** Decides an action's tier from the registry versions in force now. No model is involved. */
 export class Gate {
   constructor(private readonly db: Db, private readonly registry: Registry) {}
+
+  /** Earlier contacts with the same person in the last day. Declined drafts count, so a refused agent cannot keep trying. */
+  private recentContacts(sessionId: string, a: Action, nowMs: number): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) n FROM outbox o JOIN event e ON e.seq=o.source_event
+         WHERE o.session_id=? AND o.contact_hash=? AND o.state<>'blocked' AND e.virtual_ms>?
+           AND o.seq < COALESCE((SELECT seq FROM outbox WHERE session_id=? AND idem_key=?), 9e15)`,
+      )
+      .get(sessionId, contactHash(a.to!), nowMs - 86_400_000, sessionId, idemKeyOf(sessionId, a)) as { n: number };
+    return row.n;
+  }
 
   check(sessionId: string, action: Action, nowMs: number): Verdict {
     const products = this.registry.current(sessionId, 'products', nowMs);
@@ -76,12 +107,21 @@ export class Gate {
     const listed = new Set(scope.flatMap((p) => p.body.prices.map((x) => x.amount)));
     const evidence = new Set(scope.flatMap((p) => p.body.evidence.map((x) => x.id)));
     const text = strings(action.payload).join('\n');
+    const words = (this.db.prepare('SELECT title, body FROM inbound WHERE session_id=? AND subject=?').all(sessionId, action.subject) as { title: string | null; body: string }[])
+      .map((r) => `${r.title ?? ''} ${r.body}`);
+    const known = new Set(figuresIn([...words, ...scope.flatMap((p) => [...p.body.prices.map((x) => x.terms), ...p.body.evidence.map((x) => x.claim)])].join('\n')));
     const facts: Facts = {
+      text,
+      crosses_limit: crossesLimit(text, scope.flatMap((p) => p.body.limits.flatMap((l) => l.terms))),
+      // A discount has its own rule and goes to the owner; it is not a performance claim.
+      unsupported_figures: figuresIn(text.replace(DISCOUNT, '')).filter((f) => !known.has(f)).length,
       kind: action.kind,
       contacts_person: def.contacts_person,
+      contacts_last_24h: def.contacts_person ? this.recentContacts(sessionId, action, nowMs) : 0,
       recipient_opted_out:
         action.to !== undefined &&
         this.db.prepare('SELECT 1 FROM opt_out WHERE session_id=? AND contact_hash=?').get(sessionId, contactHash(action.to)) !== undefined,
+      amounts: amountsIn(text).length,
       unlisted_amounts: amountsIn(text).filter((a) => !listed.has(a)).length,
       mentions_discount: mentionsDiscount(text),
       claims_without_evidence: action.claims.filter((c) => !evidence.has(c)).length,

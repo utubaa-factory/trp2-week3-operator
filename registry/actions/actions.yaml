@@ -6,4 +6,7 @@ actions:
   book_call: { tier: act_and_tell, contacts_person: true, service: calendar }
   update_pipeline: { tier: act, contacts_person: false, service: pipeline }
   place_order: { tier: wait_for_owner, contacts_person: false, service: delivery }
+  loosen_rule: { tier: wait_for_owner, contacts_person: false, service: registry }
   ask_owner: { tier: act, contacts_person: false, service: approvals }
+  request_approval: { tier: act, contacts_person: false, service: approvals }
+  notify_owner: { tier: act, contacts_person: false, service: approvals }

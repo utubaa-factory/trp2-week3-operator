@@ -5,3 +5,4 @@ when:
     - { fact: contacts_person, operator: equal, value: true }
     - { fact: recipient_opted_out, operator: equal, value: true }
 tier: never
+locked: true

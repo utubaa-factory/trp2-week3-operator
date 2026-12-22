@@ -1,5 +1,5 @@
 import { sha256 } from '../hash.ts';
-import { Action, type ActionInput, type Gate, type Verdict } from '../policy/gate.ts';
+import { Action, contactHash, idemKeyOf, type ActionInput, type Gate, type Verdict } from '../policy/gate.ts';
 import { tx, type Db } from './db.ts';
 import { backoff, type Retry } from './events.ts';
 
@@ -11,11 +11,19 @@ export type OutboxRow = {
 };
 export type Claimed = { row: OutboxRow; action: Action; service: string };
 
+/** Messages to the owner. They never wait for approval themselves, and a pending owner instruction does not hold them back. */
+const OWNER_KINDS = ['ask_owner', 'request_approval', 'notify_owner'];
+
 const stateFor = (v: Verdict): OutboxState => (v.tier === 'never' ? 'blocked' : v.tier === 'wait_for_owner' ? 'held' : 'ready');
 
 /** Every side effect goes through here: decided once, re-checked at send time, sent under one fixed key. */
 export class Outbox {
-  constructor(private readonly db: Db, private readonly gate: Gate, private readonly retry: Retry) {}
+  constructor(
+    private readonly db: Db,
+    private readonly gate: Gate,
+    private readonly retry: Retry,
+    private readonly onDone: (row: OutboxRow, action: Action, virtualNow: number) => void = () => {},
+  ) {}
 
   get(seq: number): OutboxRow | undefined {
     return this.db.prepare('SELECT * FROM outbox WHERE seq=?').get(seq) as OutboxRow | undefined;
@@ -25,21 +33,42 @@ export class Outbox {
     return (this.db.prepare('SELECT virtual_ms FROM session WHERE id=?').get(sessionId) as { virtual_ms: number }).virtual_ms;
   }
 
-  /** Call inside the transaction that marks the source event done. A blocked draft may be replaced; nothing else may. */
+  /** Call inside the transaction that marks the source event done. A blocked draft may be replaced, and a declined one by a different one; nothing else may. */
   enqueue(sessionId: string, input: ActionInput, sourceEvent: number | null): OutboxRow {
     const action = Action.parse(input);
-    const key = sha256([sessionId, action.kind, action.subject, action.step]);
+    const key = idemKeyOf(sessionId, action);
     const v = this.gate.check(sessionId, action, this.virtualNow(sessionId));
     this.db
       .prepare(
-        `INSERT INTO outbox (session_id, idem_key, kind, action, action_hash, state, tier, reasons, policy_hash, source_event)
-         VALUES (?,?,?,?,?,?,?,?,?,?)
+        `INSERT INTO outbox (session_id, idem_key, kind, action, action_hash, state, tier, reasons, policy_hash, contact_hash, source_event)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT (session_id, idem_key) DO UPDATE SET action=excluded.action, action_hash=excluded.action_hash, state=excluded.state,
-           tier=excluded.tier, reasons=excluded.reasons, policy_hash=excluded.policy_hash, source_event=excluded.source_event
-         WHERE outbox.state='blocked'`,
+           tier=excluded.tier, reasons=excluded.reasons, policy_hash=excluded.policy_hash, contact_hash=excluded.contact_hash, source_event=excluded.source_event
+         WHERE outbox.state='blocked' OR (outbox.state='declined' AND outbox.action_hash<>excluded.action_hash)`,
       )
-      .run(sessionId, key, action.kind, JSON.stringify(action), sha256(action), stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, sourceEvent);
-    return this.db.prepare('SELECT * FROM outbox WHERE session_id=? AND idem_key=?').get(sessionId, key) as OutboxRow;
+      .run(sessionId, key, action.kind, JSON.stringify(action), sha256(action), stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, action.to ? contactHash(action.to) : null, sourceEvent);
+    const row = this.byKey(sessionId, key)!;
+    if (row.state === 'held') this.askApproval(row);
+    return row;
+  }
+
+  byKey(sessionId: string, idemKey: string): OutboxRow | undefined {
+    return this.db.prepare('SELECT * FROM outbox WHERE session_id=? AND idem_key=?').get(sessionId, idemKey) as OutboxRow | undefined;
+  }
+
+  preview(sessionId: string, input: ActionInput): Verdict {
+    return this.gate.check(sessionId, Action.parse(input), this.virtualNow(sessionId));
+  }
+
+  /** One request per held action and policy version: a changed price asks again, a repeat does not. */
+  private askApproval(row: OutboxRow): void {
+    if (OWNER_KINDS.includes(row.kind)) return;
+    const a = JSON.parse(row.action) as Action;
+    this.enqueue(
+      row.session_id,
+      { kind: 'request_approval', subject: a.subject, step: `${row.idem_key}:${row.policy_hash}`, payload: { ref: row.idem_key, action: a, reasons: JSON.parse(row.reasons) } },
+      row.source_event,
+    );
   }
 
   /** An approval covers this exact action under the policy the owner saw. If either changes, it is asked again. */
@@ -60,7 +89,10 @@ export class Outbox {
         const row = this.db
           .prepare(
             `SELECT o.* FROM outbox o JOIN session s ON s.id=o.session_id
-             WHERE o.state='ready' AND o.next_at<=? AND s.state='running' ORDER BY o.seq LIMIT 1`,
+             WHERE o.state='ready' AND o.next_at<=? AND s.state='running'
+               AND (o.kind IN (${OWNER_KINDS.map((k) => `'${k}'`).join(',')}) OR NOT EXISTS (
+                 SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND (e.hold='*' OR e.hold=o.contact_hash)))
+             ORDER BY o.seq LIMIT 1`,
           )
           .get(now) as OutboxRow | undefined;
         if (!row) return null;
@@ -71,13 +103,21 @@ export class Outbox {
         this.db
           .prepare('UPDATE outbox SET state=?, tier=?, reasons=?, policy_hash=?, attempts=attempts+? WHERE seq=?')
           .run(state === 'ready' ? 'sending' : state, v.tier, JSON.stringify(v.reasons), v.policyHash, state === 'ready' ? 1 : 0, row.seq);
+        if (state === 'held') this.askApproval(this.get(row.seq)!);
         if (state === 'ready') return { row: this.get(row.seq)!, action, service: v.service! };
       }
     });
   }
 
   done(seq: number, result: unknown): void {
-    this.db.prepare("UPDATE outbox SET state='done', result=?, error=NULL WHERE seq=?").run(JSON.stringify(result ?? null), seq);
+    tx(this.db, () => {
+      this.db.prepare("UPDATE outbox SET state='done', result=?, error=NULL WHERE seq=?").run(JSON.stringify(result ?? null), seq);
+      const row = this.get(seq)!;
+      const a = JSON.parse(row.action) as Action;
+      this.onDone(row, a, this.virtualNow(row.session_id));
+      if (row.tier !== 'act_and_tell') return;
+      this.enqueue(row.session_id, { kind: 'notify_owner', subject: a.subject, step: row.idem_key, payload: { done: a } }, row.source_event);
+    });
   }
 
   /** The service certainly did not act: safe to try again. */

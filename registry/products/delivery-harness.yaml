@@ -10,6 +10,9 @@ evidence:
   - { id: exactly-once-switch, claim: Each delivery was answered exactly once during a version switch., file: trp2-week2-harness/runs/halden-1.md }
   - { id: gate-before-traffic, claim: A gate checks each version before it takes traffic., file: trp2-week2-harness/gate/larkspur-pantry-93c1bd }
   - { id: grades, claim: "Best grades: Halden 100, Larkspur 71.", file: trp2-week2-harness/results/grades.json }
+# terms: a sentence using one of these without a "no" or "not" crosses the limit.
 limits:
-  - "Has not shown agents writing the application code: the desk apps were hand-written."
-  - Has not shown any compliance certification (for example HIPAA).
+  - text: "Has not shown agents writing the application code: the desk apps were hand-written."
+    terms: [agents write the code, agents write your code, ai-written code, writes the application code, writes your application]
+  - text: Has not shown any compliance certification (for example HIPAA).
+    terms: [hipaa, soc 2, soc2, iso 27001, certified, compliant]

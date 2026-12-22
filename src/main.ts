@@ -2,7 +2,10 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { Engine } from './engine.ts';
+import { team } from './agents/team.ts';
 import { createApp } from './frontdoor/server.ts';
+import { callLive } from './model/live.ts';
+import { FreeTierRouter } from './model/model.ts';
 import { readSeed } from './registry/registry.ts';
 import { openDb } from './store/db.ts';
 
@@ -20,7 +23,10 @@ const env = z
 const log = (msg: string, extra: Record<string, unknown> = {}): void => console.log(JSON.stringify({ at: new Date().toISOString(), msg, ...extra }));
 
 mkdirSync(dirname(env.DB_PATH), { recursive: true });
-const engine = new Engine(openDb(env.DB_PATH), { seed: readSeed(env.REGISTRY_DIR), log });
+const db = openDb(env.DB_PATH);
+const model = new FreeTierRouter(db, callLive, process.env);
+// No services are connected yet: the world's mail, calendar and approval tools are not published.
+const engine = new Engine(db, { seed: readSeed(env.REGISTRY_DIR), handler: team(model), log });
 engine.start();
 const server = createApp({ engine, secret: env.OPERATOR_SIGNING_SECRET, info: { name: env.AGENT_NAME, version: env.AGENT_VERSION }, log }).listen(env.PORT, () => log('listening', { port: env.PORT }));
 

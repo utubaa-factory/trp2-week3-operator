@@ -16,6 +16,8 @@ CREATE TABLE event (
   session_id TEXT NOT NULL REFERENCES session(id),
   event_key TEXT NOT NULL,
   body TEXT NOT NULL, body_hash TEXT NOT NULL, virtual_ms INTEGER NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'external' CHECK (origin IN ('external','internal')),
+  hold TEXT,                          -- until handled, blocks sends to this contact hash, or to everyone ('*')
   state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','processing','done','dead')),
   attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
   copies INTEGER NOT NULL DEFAULT 1, conflicting_copies INTEGER NOT NULL DEFAULT 0,
@@ -32,7 +34,7 @@ CREATE TABLE outbox (
   tier TEXT NOT NULL, reasons TEXT NOT NULL, policy_hash TEXT NOT NULL,
   approved_action_hash TEXT, approved_policy_hash TEXT,
   attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
-  source_event INTEGER REFERENCES event(seq), result TEXT, error TEXT,
+  contact_hash TEXT, source_event INTEGER REFERENCES event(seq), result TEXT, error TEXT,
   UNIQUE (session_id, idem_key)
 ) STRICT;
 CREATE INDEX outbox_ready ON outbox(state, seq);
@@ -48,6 +50,43 @@ CREATE TABLE registry_version (
   effective_ms INTEGER NOT NULL, source TEXT NOT NULL
 ) STRICT;
 CREATE INDEX registry_current ON registry_version(session_id, kind, id, effective_ms);
+CREATE TABLE prospect (
+  session_id TEXT NOT NULL REFERENCES session(id), id TEXT NOT NULL,
+  name TEXT NOT NULL, email TEXT, company TEXT, role TEXT, notes TEXT,
+  stage TEXT NOT NULL, product_id TEXT,
+  PRIMARY KEY (session_id, id)
+) STRICT;
+CREATE UNIQUE INDEX prospect_email ON prospect(session_id, email) WHERE email IS NOT NULL;
+CREATE TABLE inbound (
+  event_seq INTEGER PRIMARY KEY REFERENCES event(seq),
+  session_id TEXT NOT NULL REFERENCES session(id), subject TEXT NOT NULL, title TEXT, body TEXT NOT NULL
+) STRICT;
+CREATE INDEX inbound_subject ON inbound(session_id, subject, event_seq);
+CREATE TABLE memory (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL REFERENCES session(id), subject TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('fact','commitment')), body TEXT NOT NULL, due TEXT,
+  source_event INTEGER NOT NULL REFERENCES event(seq),
+  UNIQUE (session_id, subject, kind, body)
+) STRICT;
+CREATE TABLE timer (
+  session_id TEXT NOT NULL REFERENCES session(id), key TEXT NOT NULL,
+  subject TEXT NOT NULL, due_ms INTEGER NOT NULL, body TEXT NOT NULL,
+  source_event INTEGER NOT NULL REFERENCES event(seq),
+  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting','fired','cancelled')),
+  PRIMARY KEY (session_id, key)
+) STRICT;
+-- One model turn. Doubles as the checkpoint (a retried run replays it for free) and the trace.
+CREATE TABLE step (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_seq INTEGER NOT NULL REFERENCES event(seq), agent TEXT NOT NULL, turn INTEGER NOT NULL,
+  input_hash TEXT NOT NULL, reply TEXT NOT NULL,
+  model TEXT NOT NULL, manifest TEXT NOT NULL, tool_results TEXT,
+  input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, list_usd REAL NOT NULL, at TEXT NOT NULL,
+  UNIQUE (event_seq, agent, turn, input_hash)
+) STRICT;
+CREATE TABLE model_call (model TEXT NOT NULL, at_ms INTEGER NOT NULL, ok INTEGER NOT NULL) STRICT;
+CREATE INDEX model_call_at ON model_call(model, at_ms);
 PRAGMA user_version = 1;
 `;
 

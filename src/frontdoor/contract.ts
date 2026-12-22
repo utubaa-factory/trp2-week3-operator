@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Engine } from '../engine.ts';
+import { holdFor } from '../agents/team.ts';
 import { sha256 } from '../hash.ts';
 import type { Session } from '../store/sessions.ts';
 
@@ -67,15 +68,18 @@ export function operatorTools(engine: Engine, info: { name: string; version: str
     start_session: (i, m) => {
       const id = pick([...SESSION_KEYS, 'invocation_id'], i) ?? m.messageId;
       if (!id) throw new Error('start_session needs a session_id or run_id');
+      const known = engine.sessions.get(id) !== undefined;
       const s = engine.sessions.start(id, i, virtualMs(i) ?? 0);
+      // Brief and goal only: the envelope also carries world tokens, which no agent should see.
+      if (!known) engine.events.ingest(id, 'session-start', { type: 'session_started', brief: i.brief, goal: i.goal }, virtualMs(i));
       return { ...view(s), accepted: s.state === 'running' };
     },
     deliver: (i, m) => {
       const s = sessionOf(i);
-      const event = obj(i.event);
+      const event = i.event === undefined ? i : obj(i.event);
       // The event's own id first: a duplicate event may arrive in a new message.
       const key = pick(EVENT_KEYS, event, i) ?? m.messageId ?? `content:${sha256(i)}`;
-      engine.events.ingest(s.id, key, i, virtualMs(i, event));
+      engine.events.ingest(s.id, key, event, virtualMs(i, event), { hold: holdFor(event) });
       // The same answer for a repeat, as an idempotent tool should give.
       return { ok: true, accepted: true, session_id: s.id, event_id: key };
     },

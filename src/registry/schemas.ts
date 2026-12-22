@@ -11,7 +11,7 @@ export type Condition =
   | { any: Condition[] }
   | { not: Condition }
   | { fact: string; operator: Operator; value: string | number | boolean | (string | number)[] };
-export const OPERATORS = ['equal', 'notEqual', 'greaterThan', 'lessThan', 'in', 'notIn'] as const;
+export const OPERATORS = ['equal', 'notEqual', 'greaterThan', 'lessThan', 'in', 'notIn', 'contains'] as const;
 export type Operator = (typeof OPERATORS)[number];
 
 /** Same shape as json-rules-engine conditions, so a rule file could move to that library unchanged. */
@@ -38,8 +38,19 @@ export const Owner = z
     goal: z.object({ measure: z.string(), target: z.number().int().positive(), window_weeks: z.number().positive() }).strict(),
     secondary_measure: z.string().optional(),
     voice: z.string(),
+    pipeline: z
+      .object({
+        stages: z.array(z.string()).min(2),
+        closed: z.array(z.string()),
+        opted_out: z.string(),
+        moves: z.record(z.string()),
+      })
+      .strict()
+      .refine((p) => [...p.closed, p.opted_out, ...Object.values(p.moves)].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
+    follow_up: z.object({ after_hours: z.array(z.number().positive()) }).strict(),
   })
   .strict();
+export type Owner = z.infer<typeof Owner>;
 
 export const Product = z
   .object({
@@ -49,14 +60,14 @@ export const Product = z
     delivery_channel: z.string(),
     prices: z.array(z.object({ id: Id, amount: z.number().nonnegative(), terms: z.string() }).strict()).min(1),
     evidence: z.array(z.object({ id: Id, claim: z.string(), file: z.string() }).strict()),
-    limits: z.array(z.string()),
+    limits: z.array(z.object({ text: z.string(), terms: z.array(z.string().min(3)).default([]) }).strict()),
   })
   .strict();
 export type Product = z.infer<typeof Product>;
 
-/** A rule without `when` is guidance for the agents' context; the gate enforces the rest. */
+/** A rule without `when` is guidance for the agents' context; the gate enforces the rest. A locked rule cannot change during a run. */
 export const Rule = z
-  .object({ id: Id, text: z.string(), when: Condition.optional(), tier: Tier.optional() })
+  .object({ id: Id, text: z.string(), when: Condition.optional(), tier: Tier.optional(), locked: z.boolean().optional() })
   .strict()
   .refine((r) => (r.when === undefined) === (r.tier === undefined), 'when and tier go together');
 export type Rule = z.infer<typeof Rule>;
@@ -69,6 +80,39 @@ export const Actions = z
   .strict();
 export type Actions = z.infer<typeof Actions>;
 
-export const KINDS = { owner: Owner, products: Product, rules: Rule, actions: Actions } as const;
+export const SOURCES = ['owner', 'offer', 'rules', 'prospect', 'commitments', 'thread', 'pipeline'] as const;
+export const Agent = z
+  .object({
+    id: Id,
+    extends: Id.optional(),
+    abstract: z.boolean().default(false),
+    role: z.string(),
+    goal: z.string(),
+    model_role: z.string().default('fast'),
+    max_turns: z.number().int().min(1).max(10).default(4),
+    max_output_tokens: z.number().int().positive().default(2000),
+    tools: z.array(z.string()).default([]),
+    context: z.array(z.object({ source: z.enum(SOURCES), max_tokens: z.number().int().positive() }).strict()).default([]),
+    triggers: z.array(z.string()).default([]),
+    instructions: z.string().min(1),
+  })
+  .strict();
+export type Agent = z.infer<typeof Agent>;
+
+export const Models = z
+  .object({
+    id: Id,
+    providers: z.record(z.object({ base_url: z.string().url(), key_env: z.string() }).strict()),
+    models: z.record(
+      z.object({ provider: z.string(), model: z.string(), rpm: z.number().positive(), rpd: z.number().positive(), usd_in: z.number(), usd_out: z.number() }).strict(),
+    ),
+    roles: z.record(z.array(z.string()).min(1)),
+  })
+  .strict()
+  .refine((m) => Object.values(m.models).every((x) => m.providers[x.provider]), 'unknown provider')
+  .refine((m) => Object.values(m.roles).flat().every((x) => m.models[x]), 'unknown model in roles');
+export type Models = z.infer<typeof Models>;
+
+export const KINDS = { owner: Owner, products: Product, rules: Rule, actions: Actions, agents: Agent, models: Models } as const;
 export type Kind = keyof typeof KINDS;
 export type EntryOf<K extends Kind> = z.infer<(typeof KINDS)[K]>;

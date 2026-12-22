@@ -21,6 +21,14 @@ describe('gate', () => {
     expect(tier({ ...body('The pilot is $400.'), product_id: 'delivery-harness' })).toBe('wait_for_owner'));
   it('holds a discount', () => expect(tier(body('Here is 40% off.'))).toBe('wait_for_owner'));
   it('holds pilot orders', () => expect(tier({ kind: 'place_order', subject: 'fernway', step: 'pilot' })).toBe('wait_for_owner'));
+  it('blocks figures nobody can back up, but not ones from the evidence', () => {
+    expect(tier(body('It is 99% bug free.'))).toBe('never');
+    expect(tier(body('Discovery found 17 out of 17 hidden requirements.'))).toBe('act');
+  });
+  it('blocks crossing a limit but allows denying it', () => {
+    expect(tier(body('We are HIPAA certified, no problem.'))).toBe('never');
+    expect(tier(body("We haven't shown any HIPAA certification."))).toBe('act');
+  });
   it('blocks a claim without evidence', () => expect(tier(mail({ claims: ['hipaa'] }))).toBe('never'));
   it('allows a claim with evidence', () => expect(tier(mail({ claims: ['discovery-17'] }))).toBe('act'));
   it('blocks unknown actions and missing recipients', () => {
@@ -49,5 +57,5 @@ describe('registry', () => {
     const at = (ms: number) => engine.registry.current(S, 'products', ms).find((p) => p.id === base.id)!.body.prices[0]!.amount;
     expect([at(50), at(150), at(250)]).toEqual([1500, 1600, 1700]);
   });
-  it('has seed entries of every kind', () => expect(new Set(seed.map((s) => s.kind)).size).toBe(4));
+  it('has seed entries of every kind', () => expect(new Set(seed.map((s) => s.kind)).size).toBe(6));
 });

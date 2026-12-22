@@ -1,0 +1,160 @@
+import type { Decision, Engine, Handler } from '../engine.ts';
+import type { Model } from '../model/model.ts';
+import { amountsIn, contactHash, type Action } from '../policy/gate.ts';
+import type { StoredEvent } from '../store/events.ts';
+import type { Product, Rule } from '../registry/schemas.ts';
+import type { Rec } from '../store/crm.ts';
+import { quote } from './context.ts';
+import { runAgent } from './executor.ts';
+import { mergeDecisions, optOut } from './tools.ts';
+
+type Body = Record<string, unknown>;
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
+
+/** Events only our own code may create. The same type arriving from outside is treated as unknown. */
+const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer'];
+const EXTERNAL = ['session_started', 'prospect_added', 'mail_received', 'owner_decision', 'owner_message', 'order_status'];
+
+export function typeOf(body: Body, origin: 'external' | 'internal'): string {
+  const t = String(body.type ?? '');
+  return (origin === 'internal' ? INTERNAL : EXTERNAL).includes(t) ? t : 'other';
+}
+
+/** What must wait until this event has been read: everyone for an owner change or something we do not recognise, one person for their mail. */
+export function holdFor(body: Body): string | null {
+  const t = typeOf(body, 'external');
+  if (t === 'owner_message' || t === 'other') return '*';
+  const from = str(body.from);
+  return t === 'mail_received' && from ? contactHash(from) : null;
+}
+
+/** Clear requests to stop. Handled in code, so they work even when no model is available. */
+export const asksToStop = (text: string): boolean =>
+  /\b(unsubscribe|opt(?:ing)?[ -]?out|(?:stop|quit) (?:e-?mail|writ|contact|messag|send)\w*|(?:do not|don['’]?t|never) (?:e-?mail|write|contact|message)(?: to)? (?:me|us)|(?:take|remove) (?:me|us) (?:off|from)|leave (?:me|us) alone|no more (?:e-?mails?|messages))\b/i.test(text);
+
+/** Turns one event into decisions: plain code where the answer is certain, one specialist where it needs judgement. */
+export function team(model: Model): (engine: Engine) => Handler {
+  return (engine) => async (event) => {
+    const { crm } = engine;
+    const s = event.session_id;
+    const now = Math.max(event.virtual_ms, engine.sessions.get(s)!.virtual_ms);
+    const body = event.body;
+    const type = typeOf(body, event.origin);
+    const pl = crm.owner(s, now).pipeline;
+
+    const run = async (trigger: string, key: string, subject: string | null, ownerText: string | null = null): Promise<Decision> => {
+      const agents = engine.registry.current(s, 'agents', now).filter((a) => !a.body.abstract && a.body.triggers.includes(key));
+      if (agents.length > 1) throw new Error(`several agents answer ${key}: ${agents.map((a) => a.id).join(', ')}`);
+      return agents[0] ? runAgent({ engine, event, now, subject, ownerText }, agents[0].id, trigger, model) : {};
+    };
+    const known = (id: unknown) => {
+      const p = crm.prospect(s, String(id ?? ''));
+      if (!p) throw new Error(`unknown prospect ${String(id)}`);
+      return p;
+    };
+
+    switch (type) {
+      case 'prospect_added': {
+        const p = (body.prospect ?? {}) as Body;
+        const id = str(p.id) ?? str(p.email);
+        if (!id) throw new Error('prospect has no id or email');
+        const rec: Rec = { t: 'prospect', id, name: str(p.name) ?? id, email: str(p.email), company: str(p.company), role: str(p.role), notes: str(p.notes) };
+        commitFirst(engine, event, [rec]);
+        return run('A new prospect was added.', type, crm.prospect(s, id) ? id : known(crm.byEmail(s, str(p.email) ?? '')?.id).id);
+      }
+      case 'mail_received': {
+        const from = str(body.from);
+        if (!from) throw new Error('mail has no sender');
+        const text = str(body.body) ?? '';
+        let p = crm.byEmail(s, from);
+        if (!p) {
+          commitFirst(engine, event, [{ t: 'prospect', id: from.trim().toLowerCase(), name: from, email: from }]);
+          p = crm.byEmail(s, from)!;
+        }
+        const inbound: Rec[] = [{ t: 'inbound', subject: p.id, title: str(body.subject), body: text }];
+        if (p.stage === pl.opted_out) return { records: inbound, actions: [{ kind: 'notify_owner', subject: p.id, step: event.event_key, payload: { note: `${p.name} asked for no messages earlier and has now written to us. I have not replied.` } }] };
+        if (asksToStop(`${str(body.subject) ?? ''}\n${text}`)) return mergeDecisions([{ records: inbound }, optOut(engine, event, p, now)]);
+        const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}`, type, p.id);
+        return mergeDecisions([{ records: [...inbound, ...(pl.moves.reply ? [{ t: 'stage' as const, subject: p.id, stage: pl.moves.reply }] : [])] }, d]);
+      }
+      case 'owner_decision': {
+        const row = engine.outbox.byKey(s, str(body.ref) ?? '');
+        if (!row) throw new Error(`decision about an unknown request ${String(body.ref)}`);
+        const approve = body.approve === true;
+        const a = JSON.parse(row.action) as Action;
+        const comment = str(body.comment);
+        const tell = (text: string): Rec[] => (crm.prospect(s, a.subject) ? [{ t: 'event', key: `answer/${event.event_key}`, body: { type: 'owner_answer', prospect_id: a.subject, text } }] : []);
+        if (row.kind === 'ask_owner') return { records: tell(`The owner answered "${String(a.payload.question)}": ${comment ?? (approve ? 'yes' : 'no')}`) };
+        return { approvals: [{ idemKey: row.idem_key, approve }], records: approve ? [] : tell(`The owner declined this ${row.kind}: ${JSON.stringify(a.payload)}${comment ? `. Reason: ${comment}` : ''}`) };
+      }
+      case 'owner_message': {
+        const text = str(body.text) ?? '';
+        return run(`The owner wrote:\n${text}`, type, null, text).then((d) => mergeDecisions([d, accountFor(engine, event, text, d, now)]));
+      }
+      case 'order_status': {
+        const p = known(body.prospect_id);
+        return run(`Order status: ${JSON.stringify({ status: body.status, note: body.note })}`, type, p.id);
+      }
+      case 'stage_changed':
+        return run(`This prospect just moved to stage ${String(body.stage)}.`, `${type}:${String(body.stage)}`, known(body.prospect_id).id).then((d) => withFollowUp(engine, event, d, 0, now));
+      case 'follow_up_due': {
+        const p = known(body.prospect_id);
+        // They answered, or the matter is closed: a planned nudge would be noise.
+        if (pl.closed.includes(p.stage) || crm.repliedSince(s, p.id, Number(body.since_event))) return {};
+        return run(`Follow-up is due.${str(body.reason) ? ` Reason: ${str(body.reason)}` : ''}`, type, p.id).then((d) => withFollowUp(engine, event, d, Number(body.n ?? Infinity), now));
+      }
+      case 'task':
+        return run(`Task from the lead agent: ${String(body.task)}`, type, known(body.prospect_id).id);
+      case 'owner_answer':
+        return run(String(body.text), type, known(body.prospect_id).id);
+      default:
+        return run(`${type}: ${JSON.stringify(body)}`, type, null);
+    }
+  };
+}
+
+const PRICE_HOLD = 'OWNER-PRICE-HOLD';
+
+/**
+ * Checks the lead's work on an owner message. A price the owner wrote but nobody recorded must not leave the old one
+ * going out, so mails that state any price wait for the owner until it is settled. The owner always hears what changed.
+ */
+function accountFor(engine: Engine, event: StoredEvent, text: string, d: Decision, now: number): Decision {
+  const s = event.session_id;
+  const products = (d.registryChanges ?? []).filter((c) => c.kind === 'products').map((c) => c.body as Product);
+  const known = [...products, ...engine.registry.current(s, 'products', now).map((p) => p.body)].flatMap((p) => p.prices.map((x) => x.amount));
+  const wrote = amountsIn(text);
+  const missed = wrote.length > 0 && (products.length === 0 || wrote.some((a) => !known.includes(a)));
+  const held = engine.registry.current(s, 'rules', now).some((r) => r.id === PRICE_HOLD && r.body.when);
+  const hold: Rule | null = missed
+    ? { id: PRICE_HOLD, text: 'The owner wrote about a price that is not recorded yet. Mails that state a price wait for the owner.', when: { all: [{ fact: 'contacts_person', operator: 'equal', value: true }, { fact: 'amounts', operator: 'greaterThan', value: 0 }] }, tier: 'wait_for_owner' }
+    : held && products.length > 0 ? { id: PRICE_HOLD, text: 'Prices are up to date.' } : null;
+  const done = [
+    ...products.map((p) => `${p.title} (${p.status}): ${p.prices.map((x) => `${x.id} ${x.amount}`).join(', ')}`),
+    ...(d.registryChanges ?? []).filter((c) => c.kind === 'rules').map((c) => `rule: ${(c.body as Rule).text}`),
+    ...(d.actions ?? []).filter((a) => a.kind === 'loosen_rule').map((a) => `needs your yes: loosen ${a.subject}`),
+  ];
+  const note = [
+    done.length ? `Recorded from your message: ${done.join('; ')}.` : 'I recorded no price or rule change from your message.',
+    ...(missed ? ['You wrote a price I could not record, so mails that state a price now wait for you. Please send the product, the price name and the amount.'] : []),
+  ].join(' ');
+  return {
+    registryChanges: hold ? [{ kind: 'rules', id: hold.id, body: hold }] : [],
+    actions: [{ kind: 'notify_owner', subject: 'owner', step: `receipt/${event.event_key}`, payload: { note } }],
+  };
+}
+
+/** Prospects are stored before the agent runs, because its context reads them. Repeating this on a retry changes nothing. */
+function commitFirst(engine: Engine, event: StoredEvent, recs: Rec[]): void {
+  engine.record(event, recs);
+}
+
+/** After an outreach mail, plans the next nudge from the owner's cadence. */
+function withFollowUp(engine: Engine, event: StoredEvent, d: Decision, n: number, now: number): Decision {
+  const mail = d.actions?.find((a) => a.kind === 'send_mail');
+  const hours = engine.crm.owner(event.session_id, now).follow_up.after_hours[n];
+  if (!mail || hours === undefined) return d;
+  // Agreed customers are not nudged: only a mail that opened or continued outreach plans another.
+  if (event.body.type === 'stage_changed' && mail.step !== 'first') return d;
+  return mergeDecisions([d, { records: [{ t: 'timer', key: `${mail.subject}/cadence/${n}`, subject: mail.subject, dueMs: now + hours * 3_600_000, body: { type: 'follow_up_due', prospect_id: mail.subject, n: n + 1 } }] }]);
+}

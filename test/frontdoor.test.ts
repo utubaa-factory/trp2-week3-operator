@@ -42,7 +42,7 @@ it('runs a session: describe, start, deliver twice, status, stop', async () => {
   const ev = { session_id: 'r9', event: { event_id: 'ev-1', type: 'mail' }, virtual_now: '2027-01-19T08:00:00Z' };
   const first = await call('deliver', ev);
   expect((await call('deliver', ev)).out).toEqual(first.out);
-  expect((await call('status', { session_id: 'r9' })).out).toMatchObject({ state: 'running', events: { pending: 1 } });
+  expect((await call('status', { session_id: 'r9' })).out).toMatchObject({ state: 'running', events: { pending: 2 } });
   expect((await call('stop', { session_id: 'r9', reason: 'owner' })).out).toMatchObject({ stopped: true, state: 'stopped' });
   expect(engine.sessions.get('r9')!.virtual_ms).toBe(Date.parse('2027-01-19T08:00:00Z'));
   expect(logs).not.toContain('world-token-xyz');

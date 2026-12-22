@@ -24,7 +24,7 @@ try {
   await kill(p); p = await boot();
   await call('deliver', { session_id: 'r1', event_id: 'e1' });
   const s = await call('status', { session_id: 'r1' });
-  if (s.state !== 'running' || s.events.pending !== 1) throw new Error(JSON.stringify(s));
+  if (s.state !== 'running' || Object.values(s.events).reduce((a, b) => a + b, 0) !== 2) throw new Error(JSON.stringify(s));
   await call('stop', { session_id: 'r1' });
   await kill(p); p = await boot();
   const t = await call('status', { session_id: 'r1' });

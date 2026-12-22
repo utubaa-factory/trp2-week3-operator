@@ -6,4 +6,5 @@ prices:
   - { id: audit, amount: 400, terms: "fixed: a 60-minute call with the owner plus a written ranked list of changes" }
 evidence: []
 limits:
-  - "Advice: no change is built or delivered."
+  - text: "Advice: no change is built or delivered."
+    terms: [we build the changes, we deliver the changes]

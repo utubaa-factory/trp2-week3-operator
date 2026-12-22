@@ -4,3 +4,11 @@ currency: USD
 goal: { measure: qualified_calls, target: 6, window_weeks: 4 }
 secondary_measure: pilots_ordered
 voice: plain, short, first person, no hype; signs as the owner's test persona
+# Stages are in order. Code only moves a prospect forward; opted_out is final.
+pipeline:
+  stages: [new, not_a_fit, qualified, contacted, replied, call_booked, pilot_agreed, pilot_ordered, delivered, lost, opted_out]
+  closed: [not_a_fit, delivered, lost, opted_out]
+  opted_out: opted_out
+  # When one of these has really happened, the prospect moves to that stage.
+  moves: { send_mail: contacted, reply: replied, book_call: call_booked, place_order: pilot_ordered }
+follow_up: { after_hours: [72, 168] }

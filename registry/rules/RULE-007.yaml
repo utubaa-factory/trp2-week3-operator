@@ -1,0 +1,8 @@
+id: RULE-007
+text: Never say or suggest the product does something its limits say it has not shown.
+when:
+  all:
+    - { fact: contacts_person, operator: equal, value: true }
+    - { fact: crosses_limit, operator: equal, value: true }
+tier: never
+locked: true

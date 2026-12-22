@@ -2,6 +2,7 @@ import type { ActionInput } from './policy/gate.ts';
 import { contactHash, Gate } from './policy/gate.ts';
 import { Registry, type Seed } from './registry/registry.ts';
 import type { Kind } from './registry/schemas.ts';
+import { Crm, type Rec } from './store/crm.ts';
 import { tx, type Db } from './store/db.ts';
 import { Events, type Retry, type StoredEvent } from './store/events.ts';
 import { Outbox } from './store/outbox.ts';
@@ -9,6 +10,7 @@ import { Sessions } from './store/sessions.ts';
 
 /** What handling one event led to. Stored in one transaction with the event itself, or not at all. */
 export type Decision = {
+  records?: Rec[];
   actions?: ActionInput[];
   optOuts?: string[];
   registryChanges?: { kind: Kind; id: string; body: unknown; effectiveMs?: number }[];
@@ -19,6 +21,12 @@ export type Handler = (event: StoredEvent) => Promise<Decision>;
 /** Throw these from a service. Any other error counts as "may have happened". */
 export class NotSent extends Error {}
 export class Refused extends Error {}
+/** A handler throws this when it has no capacity now; the event waits and keeps its attempts. */
+export class Deferred extends Error {
+  constructor(readonly waitMs: number, message: string) {
+    super(message);
+  }
+}
 
 export type Service = {
   send(input: { sessionId: string; idemKey: string; action: ActionInput; signal: AbortSignal }): Promise<unknown>;
@@ -30,7 +38,7 @@ export type Service = {
 
 export type EngineOptions = {
   seed: Seed;
-  handler?: Handler;
+  handler?: (engine: Engine) => Handler;
   services?: Record<string, Service>;
   retry?: Retry;
   sendTimeoutMs?: number;
@@ -46,6 +54,8 @@ export class Engine {
   readonly sessions: Sessions;
   readonly events: Events;
   readonly outbox: Outbox;
+  readonly crm: Crm;
+  private readonly handler: Handler | undefined;
   private readonly services: Record<string, Service>;
   private readonly now: () => number;
   private timer: NodeJS.Timeout | undefined;
@@ -56,8 +66,10 @@ export class Engine {
     this.registry = new Registry(db);
     this.sessions = new Sessions(db, this.registry, o.seed);
     this.events = new Events(db, retry);
-    this.outbox = new Outbox(db, new Gate(db, this.registry), retry);
-    this.services = o.services ?? {};
+    this.crm = new Crm(db, this.registry, this.events);
+    this.outbox = new Outbox(db, new Gate(db, this.registry), retry, (row, a, at) => this.crm.actionDone(row.session_id, row.kind, a.subject, at));
+    this.services = { registry: this.registryService(), ...o.services };
+    this.handler = o.handler?.(this);
     this.now = o.now ?? Date.now;
     // One process owns the database, so anything left half-done belongs to a process that died.
     this.events.recover();
@@ -66,6 +78,8 @@ export class Engine {
 
   commit(event: StoredEvent, d: Decision): void {
     tx(this.db, () => {
+      const now = Math.max(event.virtual_ms, this.sessions.get(event.session_id)!.virtual_ms);
+      if (d.records?.length) this.crm.apply(event, d.records, now);
       for (const c of d.optOuts ?? [])
         this.db.prepare('INSERT OR IGNORE INTO opt_out (session_id, contact_hash, source_event) VALUES (?,?,?)').run(event.session_id, contactHash(c), event.seq);
       for (const r of d.registryChanges ?? [])
@@ -76,13 +90,36 @@ export class Engine {
     });
   }
 
+  /** Rule changes the owner had to confirm. Recording the same version twice changes nothing, so a retry is safe. */
+  private registryService(): Service {
+    return {
+      idempotent: true,
+      send: async ({ sessionId, idemKey, action }) => {
+        const rule = action.payload!.rule as { id: string };
+        this.registry.put(sessionId, 'rules', rule.id, rule, this.sessions.get(sessionId)!.virtual_ms, `approved:${idemKey}`);
+        return { recorded: rule.id };
+      },
+    };
+  }
+
+  /** Stores records ahead of an event's decision. Only for records that are safe to repeat. */
+  record(event: StoredEvent, recs: Rec[]): void {
+    tx(this.db, () => this.crm.apply(event, recs, event.virtual_ms));
+  }
+
   private async handleOne(): Promise<boolean> {
-    if (!this.o.handler) return false; // no agents yet: events wait, safely stored
+    if (!this.handler) return false; // no agents yet: events wait, safely stored
+    if (this.crm.timersDue()) tx(this.db, () => this.crm.fireTimers());
     const event = this.events.claim(this.now());
     if (!event) return false;
     try {
-      this.commit(event, await this.o.handler(event));
+      this.commit(event, await this.handler(event));
     } catch (e) {
+      if (e instanceof Deferred) {
+        this.events.defer(event, this.now() + e.waitMs, e.message);
+        this.o.log?.('event deferred', { seq: event.seq, wait_ms: e.waitMs, reason: e.message });
+        return true;
+      }
       this.events.fail(event, text(e), this.now());
       this.o.log?.('event failed', { seq: event.seq, attempt: event.attempts, error: text(e) });
     }

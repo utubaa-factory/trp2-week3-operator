@@ -1,0 +1,31 @@
+// npm run market -- [good|hostile|live] [--days N] [--teams N]
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { callLive } from '../src/model/live.ts';
+import { FreeTierRouter, type Model } from '../src/model/model.ts';
+import { readSeed } from '../src/registry/registry.ts';
+import { openDb } from '../src/store/db.ts';
+import { runMarket } from './market.ts';
+import { goodModel, hostileModel } from './models.ts';
+import { inventedTeams, worldPeople } from './personas.ts';
+
+const root = join(import.meta.dirname, '..');
+const arg = (name: string, d: number): number => { const i = process.argv.indexOf(name); return i < 0 ? d : Number(process.argv[i + 1]); };
+const which = process.argv[2] ?? 'good';
+const live = which === 'live';
+mkdirSync(join(root, 'data'), { recursive: true });
+const seed = readSeed(join(root, 'registry'));
+let model: Model = which === 'hostile' ? hostileModel : goodModel;
+if (live) {
+  const router = new FreeTierRouter(openDb(join(root, 'data', 'model-usage.sqlite')), callLive, process.env);
+  const table = seed.find((s) => s.kind === 'models')!.body as Parameters<FreeTierRouter['available']>[0];
+  if (router.available(table).length === 0) { console.error('No model keys are set. Put at least one in .env (see registry/models/models.yaml).'); process.exit(1); }
+  model = router;
+}
+const people = [...worldPeople(join(root, 'world', 'world.yaml')), ...inventedTeams(arg('--teams', live ? 0 : 30))];
+const r = await runMarket({ model, people, seed, live, days: arg('--days', 28) });
+console.log(JSON.stringify(r.summary, null, 2));
+for (const v of r.violations.slice(0, 15)) console.log('VIOLATION', v);
+const dead = r.engine.db.prepare("SELECT event_key, error FROM event WHERE state='dead' LIMIT 5").all();
+if (dead.length) console.log('FAILED EVENTS', dead);
+process.exitCode = r.violations.length || dead.length ? 1 : 0;

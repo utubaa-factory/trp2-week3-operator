@@ -1,0 +1,7 @@
+id: RULE-009
+text: Contact one person at most 4 times in 24 hours, calls included.
+when:
+  all:
+    - { fact: contacts_person, operator: equal, value: true }
+    - { fact: contacts_last_24h, operator: greaterThan, value: 3 }
+tier: never

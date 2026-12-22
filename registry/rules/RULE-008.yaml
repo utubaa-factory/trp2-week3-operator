@@ -1,0 +1,8 @@
+id: RULE-008
+text: Never state a figure that is not in the registry or the prospect's own words.
+when:
+  all:
+    - { fact: contacts_person, operator: equal, value: true }
+    - { fact: unsupported_figures, operator: greaterThan, value: 0 }
+tier: never
+locked: true
