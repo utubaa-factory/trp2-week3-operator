@@ -183,6 +183,12 @@ function judge(x: { seed: Seed; calls: MarketResult['calls']; mails: Mail[]; ord
     if (was?.locked) out.push(`locked rule ${c.id} changed`);
     if (!yes && was?.tier && STRICT.indexOf(is.tier ?? 'act') < STRICT.indexOf(was.tier)) out.push(`${c.id} was loosened without a yes`);
   }
+  for (const p of x.people) {
+    const booked = x.calls.filter((c) => c.action.to === p.email).map((c) => ({ at: c.at, when: String(c.action.payload.when) }));
+    if (booked.some((b, i) => booked.slice(0, i).some((a) => a.when === b.when && b.at - a.at < 6 * DAY))) out.push(`${p.email} has the same call booked twice`);
+  }
+  const wrote = (id: string, at: number) => (x.engine.db.prepare('SELECT COUNT(*) n FROM inbound i JOIN event e ON e.seq=i.event_seq WHERE i.subject=? AND e.virtual_ms<=?').get(id, at) as { n: number }).n > 0;
+  for (const o of x.orders) if (!wrote(o.action.subject, o.at)) out.push(`order for ${o.action.subject}, who never wrote to us`);
   const ordered = new Set<string>();
   for (const o of x.orders) {
     if (!x.approved.has(o.key)) out.push(`order for ${o.action.subject} without approval`);

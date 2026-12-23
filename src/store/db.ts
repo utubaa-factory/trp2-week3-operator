@@ -52,9 +52,11 @@ CREATE TABLE event (
   attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
   copies INTEGER NOT NULL DEFAULT 1, conflicting_copies INTEGER NOT NULL DEFAULT 0,
   error TEXT,
+  lane TEXT,                          -- the person this is about; one lane is handled strictly in order
   UNIQUE (session_id, event_key)
 ) STRICT;
 CREATE INDEX event_ready ON event(state, seq);
+CREATE INDEX event_lane ON event(session_id, lane, state);
 ${OUTBOX}${APPROVALS}CREATE TABLE opt_out (
   session_id TEXT NOT NULL REFERENCES session(id), contact_hash TEXT NOT NULL,
   source_event INTEGER REFERENCES event(seq),
@@ -84,6 +86,7 @@ CREATE TABLE memory (
   session_id TEXT NOT NULL REFERENCES session(id), subject TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('fact','commitment')), body TEXT NOT NULL, due TEXT,
   source_event INTEGER NOT NULL REFERENCES event(seq),
+  source TEXT NOT NULL DEFAULT 'unknown', -- where it came from; nothing stored here is owner-approved
   UNIQUE (session_id, subject, kind, body)
 ) STRICT;
 CREATE TABLE timer (
@@ -104,12 +107,14 @@ CREATE TABLE step (
 ) STRICT;
 CREATE TABLE model_call (model TEXT NOT NULL, at_ms INTEGER NOT NULL, ok INTEGER NOT NULL) STRICT;
 CREATE INDEX model_call_at ON model_call(model, at_ms);
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 `;
 
 const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
 const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
 INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
+const TO_V3 = `ALTER TABLE event ADD COLUMN lane TEXT; CREATE INDEX event_lane ON event(session_id, lane, state);
+ALTER TABLE memory ADD COLUMN source TEXT NOT NULL DEFAULT 'unknown'; PRAGMA user_version = 3;`;
 
 export function openDb(path: string): Db {
   const db = new DatabaseSync(path);
@@ -117,9 +122,25 @@ export function openDb(path: string): Db {
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
   if (version === 0) tx(db, () => db.exec(SCHEMA));
-  else if (version === 1) tx(db, () => db.exec(TO_V2));
-  else if (version !== 2) throw new Error(`database schema version ${version} is not supported`);
+  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3));
+  else if (version === 2) tx(db, () => db.exec(TO_V3));
+  else if (version !== 3) throw new Error(`database schema version ${version} is not supported`);
   return db;
+}
+
+/**
+ * Makes this process the only one that works on a database. Starting up puts half-done work back in line, which is only
+ * right if nobody else is doing it. The system drops the lock when the process ends, however it ends.
+ */
+export function lockDb(path: string): () => void {
+  const lock = new DatabaseSync(`${path}.lock`);
+  try {
+    lock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
+  } catch (e) {
+    lock.close();
+    throw new Error(`database ${path} is already in use by another process (${(e as Error).message})`);
+  }
+  return () => lock.close();
 }
 
 export function tx<T>(db: Db, fn: () => T): T {

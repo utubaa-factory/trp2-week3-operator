@@ -44,9 +44,12 @@ export const Owner = z
         closed: z.array(z.string()),
         opted_out: z.string(),
         moves: z.record(z.string()),
+        order_status: z.record(z.string()),
+        set_by_agents: z.array(z.string()),
+        from: z.record(z.array(z.string())),
       })
       .strict()
-      .refine((p) => [...p.closed, p.opted_out, ...Object.values(p.moves)].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
+      .refine((p) => [...p.closed, p.opted_out, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
     follow_up: z.object({ after_hours: z.array(z.number().positive()) }).strict(),
   })
   .strict();

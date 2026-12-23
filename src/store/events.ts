@@ -13,6 +13,21 @@ export class Events {
     tx(this.db, () => this.put(sessionId, key, body, virtualMs, o));
   }
 
+  /** Who an event is about: their address where we know it, so mail, timers and answers about one person share one lane. */
+  private laneOf(sessionId: string, body: unknown): string | null {
+    const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+    const p = (b.prospect && typeof b.prospect === 'object' ? b.prospect : {}) as Record<string, unknown>;
+    const address = [b.from, p.email].find((x) => typeof x === 'string' && x.trim() !== '') as string | undefined;
+    if (address) return address.trim().toLowerCase();
+    const asked = typeof b.ref === 'string'
+      ? (this.db.prepare("SELECT json_extract(o.action,'$.subject') id FROM outbox o LEFT JOIN approval a ON a.session_id=o.session_id AND a.idem_key=o.idem_key WHERE o.session_id=? AND (a.id=? OR o.idem_key=?) LIMIT 1").get(sessionId, b.ref, b.ref) as { id: string } | undefined)?.id
+      : undefined;
+    const id = b.prospect_id ?? p.id ?? asked;
+    if (id === undefined || id === null) return null;
+    const known = this.db.prepare('SELECT email FROM prospect WHERE session_id=? AND id=?').get(sessionId, String(id)) as { email: string | null } | undefined;
+    return known?.email ?? String(id);
+  }
+
   /** Same as ingest, for use inside a transaction. The two origins have separate keys, so neither can block the other. */
   put(sessionId: string, eventKey: string, body: unknown, virtualMs: number | null, o: { hold?: string | null; origin?: 'external' | 'internal' } = {}): void {
     const hash = sha256(body);
@@ -21,20 +36,23 @@ export class Events {
       if (virtualMs !== null) this.db.prepare('UPDATE session SET virtual_ms=MAX(virtual_ms,?) WHERE id=?').run(virtualMs, sessionId);
       this.db
         .prepare(
-          `INSERT INTO event (session_id, event_key, body, body_hash, origin, hold, virtual_ms)
-           VALUES (?,?,?,?,?,?,COALESCE(?, (SELECT virtual_ms FROM session WHERE id=?)))
+          `INSERT INTO event (session_id, event_key, body, body_hash, origin, hold, lane, virtual_ms)
+           VALUES (?,?,?,?,?,?,?,COALESCE(?, (SELECT virtual_ms FROM session WHERE id=?)))
            ON CONFLICT (session_id, event_key) DO UPDATE SET
              copies=copies+1, conflicting_copies=conflicting_copies+(body_hash<>excluded.body_hash)`,
         )
-        .run(sessionId, key, JSON.stringify(body), hash, origin, o.hold ?? null, virtualMs, sessionId);
+        .run(sessionId, key, JSON.stringify(body), hash, origin, o.hold ?? null, this.laneOf(sessionId, body), virtualMs, sessionId);
   }
 
+  /** The oldest event that is due. An event waits for every earlier unfinished one about the same person. */
   claim(now: number): StoredEvent | null {
     const row = this.db
       .prepare(
         `UPDATE event SET state='processing', attempts=attempts+1 WHERE seq=(
            SELECT e.seq FROM event e JOIN session s ON s.id=e.session_id
-           WHERE e.state='pending' AND e.next_at<=? AND s.state='running' ORDER BY e.seq LIMIT 1)
+           WHERE e.state='pending' AND e.next_at<=? AND s.state='running'
+             AND NOT EXISTS (SELECT 1 FROM event p WHERE p.session_id=e.session_id AND p.lane=e.lane AND p.seq<e.seq AND p.state IN ('pending','processing'))
+           ORDER BY e.seq LIMIT 1)
          RETURNING seq, session_id, event_key, body, virtual_ms, attempts, origin`,
       )
       .get(now) as (Omit<StoredEvent, 'body'> & { body: string }) | undefined;

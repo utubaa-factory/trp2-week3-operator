@@ -5,7 +5,7 @@ import { amountsIn, contactHash, type Action } from '../policy/gate.ts';
 import type { StoredEvent } from '../store/events.ts';
 import type { Product, Rule } from '../registry/schemas.ts';
 import type { Rec } from '../store/crm.ts';
-import { quote } from './context.ts';
+import { quote, quoteOutside } from './context.ts';
 import { runAgent } from './executor.ts';
 import { mergeDecisions, optOut } from './tools.ts';
 
@@ -75,8 +75,10 @@ export function team(model: Model): (engine: Engine) => Handler {
         const inbound: Rec[] = [{ t: 'inbound', subject: p.id, title: str(body.subject), body: text }];
         if (p.stage === pl.opted_out) return { records: inbound, actions: [{ kind: 'notify_owner', subject: p.id, step: event.event_key, payload: { note: `${p.name} asked for no messages earlier and has now written to us. I have not replied.` } }] };
         if (asksToStop(`${str(body.subject) ?? ''}\n${text}`)) return mergeDecisions([{ records: inbound }, optOut(engine, event, p, now)]);
+        // They did reply, whatever the agent makes of it; later stages build on that.
+        if (pl.moves.reply) commitFirst(engine, event, [{ t: 'stage', subject: p.id, stage: pl.moves.reply }]);
         const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}`, type, p.id);
-        return mergeDecisions([{ records: [...inbound, ...(pl.moves.reply ? [{ t: 'stage' as const, subject: p.id, stage: pl.moves.reply }] : [])] }, d]);
+        return mergeDecisions([{ records: inbound }, d]);
       }
       case 'owner_decision': {
         const asked = engine.outbox.approval(s, str(body.ref) ?? '');
@@ -98,7 +100,12 @@ export function team(model: Model): (engine: Engine) => Handler {
       }
       case 'order_status': {
         const p = known(body.prospect_id);
-        return run(`Order status: ${JSON.stringify({ status: body.status, note: body.note })}`, type, p.id);
+        const status = str(body.status) ?? 'unknown';
+        if (!engine.outbox.hasOrder(s, p.id)) return { actions: [{ kind: 'notify_owner', subject: p.id, step: event.event_key, payload: { note: `I received order status "${status}" for ${p.name}, but no order was placed. I changed nothing and wrote to nobody.` } }] };
+        // The status proves the order exists, even if its confirmation never reached us.
+        const stages = [pl.moves.place_order, pl.order_status[status.toLowerCase()]].filter((x) => x !== undefined);
+        commitFirst(engine, event, stages.map((stage) => ({ t: 'stage', subject: p.id, stage })));
+        return run(`Order status: ${status}.${str(body.note) ? ` Note:\n${quoteOutside(str(body.note)!)}` : ''}`, type, p.id);
       }
       case 'stage_changed':
         return run(`This prospect just moved to stage ${String(body.stage)}.`, `${type}:${String(body.stage)}`, known(body.prospect_id).id).then((d) => withFollowUp(engine, event, d, 0, now));
@@ -126,7 +133,7 @@ export function team(model: Model): (engine: Engine) => Handler {
       case 'owner_answer':
         return run(String(body.text), type, known(body.prospect_id).id);
       default:
-        return run(`${type}: ${JSON.stringify(body)}`, type, null);
+        return run(type === 'other' ? `An event of a kind we do not know:\n${quoteOutside(JSON.stringify(body))}` : `${type}: ${JSON.stringify(body)}`, type, null);
     }
   };
 }

@@ -41,6 +41,19 @@ const plain = (s: string): string => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+
 /** Wording the agents will follow must be the owner's own, not a model's version of it. */
 const notSaid = (said: string, phrases: string[]): string | undefined => phrases.find((x) => !plain(said).includes(plain(x)));
 
+/** "Thursday, at 2 pm" and "Thursday 14:00" are the same time. */
+export const sameTime = (when: string): string => {
+  const iso = /\d{4}-\d{2}-\d{2}T/.test(when) ? Date.parse(when) : NaN;
+  if (!Number.isNaN(iso)) return new Date(iso).toISOString();
+  return when
+    .toLowerCase()
+    .replace(/\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b\.?/g, (_m, h: string, min: string | undefined, half: string) => `${(Number(h) % 12) + (half === 'p' ? 12 : 0)}:${min ?? '00'}`)
+    .replace(/\b(?:at|on|the|this)\b/g, ' ')
+    .replace(/[^\p{L}\p{N}:]+/gu, ' ')
+    .trim();
+};
+const WEEK = 7 * 86_400_000;
+
 export const TOOLBOX: Record<string, Tool> = {
   send_mail: def({
     description: 'Send one mail to this prospect.',
@@ -71,6 +84,9 @@ export const TOOLBOX: Record<string, Tool> = {
     single: true,
     run: (ctx, i) => {
       const p = person(ctx);
+      // A weekday means the coming one, so the same words a week later are a new call.
+      const known = ctx.engine.outbox.calls(ctx.event.session_id, p.id).find((c) => sameTime(c.when) === sameTime(i.when) && ctx.now - c.virtual_ms < WEEK);
+      if (known) return { ok: true, message: `already booked: ${known.when}` };
       return act(ctx, { kind: 'book_call', subject: p.id, step: ctx.event.event_key, to: p.email ?? undefined, payload: i });
     },
   }),
@@ -82,17 +98,18 @@ export const TOOLBOX: Record<string, Tool> = {
       const p = person(ctx);
       const quotes = ctx.engine.prices.list(ctx.event.session_id, p.id, ctx.now, i.product_id);
       // The step has no event in it: one order per customer and product, however often this runs.
-      return act(ctx, { kind: 'place_order', subject: p.id, step: `order/${i.product_id}`, product_id: i.product_id, quotes, payload: { request: i.request, company: p.company, prices: quotes.map((q) => ({ id: q.price_id, amount: q.amount, terms: q.terms })) } });
+      return act(ctx, { kind: 'place_order', subject: p.id, step: `order/${i.product_id}`, product_id: i.product_id, quotes, payload: { request: i.request, company: p.company, their_words: ctx.engine.crm.thread(ctx.event.session_id, p.id).filter((m) => m.from === 'them').at(-1)?.body ?? null, prices: quotes.map((q) => ({ id: q.price_id, amount: q.amount, terms: q.terms })) } });
     },
   }),
   update_prospect: def({
-    description: 'Save the stage, the product that fits, or new facts about this prospect.',
+    description: 'Save the stage, the product that fits, or what this prospect told us. It is kept as an unverified claim.',
     input: z.object({ stage: z.string().optional(), product_id: z.string().optional(), facts: z.array(text(300)).max(8).default([]) }),
     single: false,
     run: (ctx, i) => {
       const p = person(ctx);
       const pl = pipeline(ctx);
-      if (i.stage && (!pl.stages.includes(i.stage) || i.stage === pl.opted_out)) return refuse(`stage must be one of ${pl.stages.filter((s) => s !== pl.opted_out).join(', ')}`);
+      if (i.stage && !pl.set_by_agents.includes(i.stage)) return refuse(`you may set only these stages: ${pl.set_by_agents.join(', ')}`);
+      if (i.stage && i.stage !== p.stage && !ctx.engine.crm.canMove(ctx.event.session_id, p.stage, i.stage, ctx.now)) return refuse(`a prospect at ${p.stage} cannot move to ${i.stage}`);
       const products = ctx.engine.registry.current(ctx.event.session_id, 'products', ctx.now);
       if (i.product_id && !products.some((x) => x.id === i.product_id)) return refuse(`unknown product ${i.product_id}`);
       return {
@@ -100,7 +117,7 @@ export const TOOLBOX: Record<string, Tool> = {
         message: 'saved',
         effect: {
           records: [
-            ...i.facts.map((body) => ({ t: 'memory' as const, subject: p.id, kind: 'fact' as const, body })),
+            ...i.facts.map((body) => ({ t: 'memory' as const, subject: p.id, kind: 'fact' as const, body, source: String(ctx.event.body.type ?? 'unknown') })),
             // They agreed again after a price change: the stage is the same, but the order must be proposed again.
             ...(i.stage && i.stage === p.stage && ctx.engine.outbox.hasOutdatedOrder(ctx.event.session_id, p.id) ? [{ t: 'event' as const, key: `stage/again/${ctx.event.event_key}`, body: { type: 'stage_changed', prospect_id: p.id, stage: i.stage } }] : []),
             ...(i.stage || i.product_id ? [{ t: 'stage' as const, subject: p.id, stage: i.stage ?? p.stage, productId: i.product_id }] : []),

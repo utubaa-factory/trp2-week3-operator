@@ -4,7 +4,7 @@ import type { Db } from './db.ts';
 import type { Events, StoredEvent } from './events.ts';
 
 export type Prospect = { id: string; name: string; email: string | null; company: string | null; role: string | null; notes: string | null; stage: string; product_id: string | null };
-export type Memory = { kind: 'fact' | 'commitment'; body: string; due: string | null };
+export type Memory = { kind: 'fact' | 'commitment'; body: string; due: string | null; source: string };
 export type ThreadItem = { from: 'us' | 'them'; title: string | null; body: string; state: string };
 
 /** What an event taught us. Applied in one transaction with the event's actions. */
@@ -12,7 +12,7 @@ export type Rec =
   | { t: 'prospect'; id: string; name: string; email?: string; company?: string; role?: string; notes?: string }
   | { t: 'inbound'; subject: string; title?: string; body: string }
   | { t: 'stage'; subject: string; stage: string; productId?: string }
-  | { t: 'memory'; subject: string; kind: 'fact' | 'commitment'; body: string; due?: string }
+  | { t: 'memory'; subject: string; kind: 'fact' | 'commitment'; body: string; due?: string; source?: string }
   | { t: 'timer'; key: string; subject: string; dueMs: number; body: Record<string, unknown> }
   | { t: 'event'; key: string; body: Record<string, unknown> };
 
@@ -37,7 +37,7 @@ export class Crm {
     return this.db.prepare('SELECT stage, COUNT(*) n FROM prospect WHERE session_id=? GROUP BY stage').all(sessionId) as { stage: string; n: number }[];
   }
   memory(sessionId: string, subject: string): Memory[] {
-    return this.db.prepare('SELECT kind, body, due FROM memory WHERE session_id=? AND subject=? ORDER BY seq').all(sessionId, subject) as Memory[];
+    return this.db.prepare('SELECT kind, body, due, source FROM memory WHERE session_id=? AND subject=? ORDER BY seq').all(sessionId, subject) as Memory[];
   }
   repliedSince(sessionId: string, subject: string, eventSeq: number): boolean {
     return this.db.prepare('SELECT 1 FROM inbound WHERE session_id=? AND subject=? AND event_seq>?').get(sessionId, subject, eventSeq) !== undefined;
@@ -58,13 +58,19 @@ export class Crm {
       .all(sessionId, subject) as ThreadItem[];
   }
 
-  /** Forward only. Call inside a transaction. */
+  canMove(s: string, from: string, to: string, nowMs: number): boolean {
+    const pl = this.owner(s, nowMs).pipeline;
+    if (pl.closed.includes(from)) return to === pl.opted_out;
+    return pl.stages.indexOf(to) > pl.stages.indexOf(from) && (pl.from[to]?.includes(from) ?? true);
+  }
+
+  /** Only along the owner's pipeline; anything else is ignored. Call inside a transaction. */
   setStage(s: string, subject: string, stage: string, nowMs: number, productId?: string): void {
-    const { stages, closed } = this.owner(s, nowMs).pipeline;
+    const { closed } = this.owner(s, nowMs).pipeline;
     const p = this.prospect(s, subject);
     if (!p) throw new Error(`unknown prospect ${subject}`);
     if (productId) this.db.prepare('UPDATE prospect SET product_id=? WHERE session_id=? AND id=?').run(productId, s, p.id);
-    if (stages.indexOf(stage) <= stages.indexOf(p.stage)) return;
+    if (!this.canMove(s, p.stage, stage, nowMs)) return;
     this.db.prepare('UPDATE prospect SET stage=? WHERE session_id=? AND id=?').run(stage, s, p.id);
     if (closed.includes(stage)) this.db.prepare("UPDATE timer SET state='cancelled' WHERE session_id=? AND subject=? AND state='waiting'").run(s, p.id);
     this.events.put(s, `stage/${p.id}/${stage}`, { type: 'stage_changed', prospect_id: p.id, stage }, null, { origin: 'internal' });
@@ -94,7 +100,7 @@ export class Crm {
           this.setStage(s, r.subject, r.stage, nowMs, r.productId);
           break;
         case 'memory':
-          this.db.prepare('INSERT INTO memory (session_id,subject,kind,body,due,source_event) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING').run(s, r.subject, r.kind, r.body, r.due ?? null, e.seq);
+          this.db.prepare('INSERT INTO memory (session_id,subject,kind,body,due,source,source_event) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').run(s, r.subject, r.kind, r.body, r.due ?? null, r.source ?? 'unknown', e.seq);
           break;
         case 'timer':
           this.db.prepare('INSERT INTO timer (session_id,key,subject,due_ms,body,source_event) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING').run(s, r.key, r.subject, r.dueMs, JSON.stringify(r.body), e.seq);

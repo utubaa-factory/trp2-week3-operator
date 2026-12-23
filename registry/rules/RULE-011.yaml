@@ -1,0 +1,8 @@
+id: RULE-011
+text: Place an order only for a customer who has agreed to the pilot.
+when:
+  all:
+    - { fact: kind, operator: equal, value: place_order }
+    - { fact: prospect_stage, operator: notEqual, value: pilot_agreed }
+tier: never
+locked: true

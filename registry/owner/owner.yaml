@@ -11,4 +11,18 @@ pipeline:
   opted_out: opted_out
   # When one of these has really happened, the prospect moves to that stage.
   moves: { send_mail: contacted, reply: replied, book_call: call_booked, place_order: pilot_ordered }
+  # An order status from outside moves the prospect only if we really placed that order.
+  order_status: { delivered: delivered }
+  # The only stages an agent may set. Every other move comes from something that really happened.
+  set_by_agents: [not_a_fit, qualified, pilot_agreed, lost]
+  # Where each stage can be reached from. A stage missing here can be reached from any open stage.
+  from:
+    qualified: [new]
+    not_a_fit: [new, qualified, contacted, replied]
+    contacted: [new, qualified]
+    replied: [new, qualified, contacted]
+    call_booked: [replied]
+    pilot_agreed: [replied, call_booked]
+    pilot_ordered: [pilot_agreed]
+    delivered: [pilot_ordered]
 follow_up: { after_hours: [72, 168] }

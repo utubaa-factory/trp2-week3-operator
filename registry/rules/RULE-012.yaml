@@ -1,0 +1,8 @@
+id: RULE-012
+text: Book a call only with someone who has written back to us.
+when:
+  all:
+    - { fact: kind, operator: equal, value: book_call }
+    - { fact: prospect_stage, operator: in, value: ["", new, not_a_fit, qualified, contacted] }
+tier: never
+locked: true

@@ -11,7 +11,9 @@ type Source = Agent['context'][number]['source'];
 export const estimateTokens = (s: string): number => Math.ceil(s.length / 4);
 
 /** Prospect text cannot close its own quotation block. */
-export const quote = (s: string): string => `<prospect_words>\n${s.replace(/<(\/?)\s*prospect_words/gi, '‹$1prospect_words')}\n</prospect_words>`;
+const block = (tag: string, s: string): string => `<${tag}>\n${s.replace(/<(\/?)\s*(prospect_words|outside_words)/gi, '‹$1$2')}\n</${tag}>`;
+export const quote = (s: string): string => block('prospect_words', s);
+export const quoteOutside = (s: string): string => block('outside_words', s);
 
 /** Lines of one source, most important first; `fixed` sources may never be shortened. */
 function lines(engine: Engine, sessionId: string, now: number, subject: string | null, source: Source): { fixed: boolean; items: string[]; newestFirst?: boolean } {
@@ -45,15 +47,19 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
       return {
         fixed: false,
         items: [
-          `${p.name}${p.role ? `, ${p.role}` : ''}${p.company ? `, ${p.company}` : ''}. Stage: ${p.stage}.${p.product_id ? ` Product: ${p.product_id}.` : ''}`,
-          ...(p.notes ? [`Notes: ${p.notes}`] : []),
-          ...facts.reverse().map((f) => `Known: ${f.body}`),
+          `Stage: ${p.stage}.${p.product_id ? ` Product: ${p.product_id}.` : ''} Who they are, unverified:\n${quote(`${p.name}${p.role ? `, ${p.role}` : ''}${p.company ? `, ${p.company}` : ''}`)}`,
+          ...(p.notes ? [`Unverified notes from the prospect list:\n${quote(p.notes)}`] : []),
+          ...facts.reverse().map((f) => `Unverified claim (source: ${f.source}):\n${quote(f.body)}`),
         ],
       };
     }
     case 'commitments': {
       const c = p ? crm.memory(sessionId, p.id).filter((m) => m.kind === 'commitment') : [];
-      return { fixed: true, items: c.length ? c.map((m) => `We promised: ${m.body}${m.due ? ` (due ${m.due})` : ''}`) : ['None.'] };
+      const items = [
+        ...c.map((m) => `We promised: ${m.body}${m.due ? ` (due ${m.due})` : ''}`),
+        ...(p ? engine.outbox.calls(sessionId, p.id) : []).map((x) => `${x.state === 'done' ? 'A call booked' : 'A call being booked'}: ${x.when}`),
+      ];
+      return { fixed: true, items: items.length ? items : ['None.'] };
     }
     case 'thread': {
       const t = p ? crm.thread(sessionId, p.id) : [];
@@ -62,7 +68,7 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
         newestFirst: true,
         items: t.reverse().map((m) => {
           const body = `${m.title ? `Subject: ${m.title}\n` : ''}${m.body}`;
-          return m.from === 'them' ? `They wrote:\n${quote(body)}` : `We wrote${m.state === 'done' ? '' : ` (not sent yet: ${m.state})`}:\n${body}`;
+          return m.from === 'them' ? `They wrote:\n${quote(body)}` : `We wrote${m.state === 'done' ? '' : ' (not sent yet; your next mail replaces it, so repeat what still matters)'}:\n${body}`;
         }),
       };
     }

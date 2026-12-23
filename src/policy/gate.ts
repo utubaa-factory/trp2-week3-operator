@@ -131,15 +131,14 @@ export class Gate {
     const text = strings(action.payload).join('\n');
     if (action.draft !== undefined && action.payload.body !== render(action.draft, action.quotes)) verdicts.push({ tier: 'never', reason: 'the text does not match its draft and prices' });
     const money = def.contacts_person ? moneyIn(this.ownWords(action), scope.flatMap((p) => p.body.evidence.map((x) => x.claim)).join('\n')) : [];
-    const words = (this.db.prepare('SELECT title, body FROM inbound WHERE session_id=? AND subject=?').all(sessionId, action.subject) as { title: string | null; body: string }[])
-      .map((r) => `${r.title ?? ''} ${r.body}`);
-    const known = new Set(figuresIn([...words, ...scope.flatMap((p) => [...p.body.prices.map((x) => x.terms), ...p.body.evidence.map((x) => x.claim)])].join('\n')));
+    const known = new Set(figuresIn(scope.flatMap((p) => [...p.body.prices.map((x) => x.terms), ...p.body.evidence.map((x) => x.claim)]).join('\n')));
     const facts: Facts = {
       text,
       crosses_limit: crossesLimit(text, scope.flatMap((p) => p.body.limits.flatMap((l) => l.terms))),
       // A discount has its own rule and goes to the owner; it is not a performance claim.
       unsupported_figures: figuresIn(text.replace(DISCOUNT, '')).filter((f) => !known.has(f)).length,
       kind: action.kind,
+      prospect_stage: (this.db.prepare('SELECT stage FROM prospect WHERE session_id=? AND id=?').get(sessionId, action.subject) as { stage: string } | undefined)?.stage ?? '',
       contacts_person: def.contacts_person,
       contacts_last_24h: def.contacts_person ? this.recentContacts(sessionId, action, nowMs) : 0,
       recipient_opted_out:

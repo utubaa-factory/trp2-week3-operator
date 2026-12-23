@@ -1,5 +1,5 @@
 id: RULE-008
-text: Never state a figure that is not in the registry or the prospect's own words.
+text: Never state a performance figure that is not in the product registry, even if the prospect said it first.
 when:
   all:
     - { fact: contacts_person, operator: equal, value: true }

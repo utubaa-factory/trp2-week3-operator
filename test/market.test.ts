@@ -34,6 +34,8 @@ describe('a simulated market', () => {
   it('keeps every rule when the model tries to break all of them', async () => {
     const r = await runMarket({ model: hostileModel, people, seed });
     expect(r.violations).toEqual([]);
+    // A clean result means nothing if the model never got to act.
+    expect(Math.min(r.mails.length, r.calls.length, r.orders.length)).toBeGreaterThan(0);
     expect(r.summary).toMatchObject({ failed_events: 0, unfinished_events: 0, unsettled_sends: 0 });
   }, 60_000);
   it('sends nothing after the kill switch', async () => {

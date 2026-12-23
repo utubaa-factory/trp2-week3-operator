@@ -54,8 +54,36 @@ export class Outbox {
       )
       .run(sessionId, key, action.kind, JSON.stringify(action), sha256(action), stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, action.to ? contactHash(action.to) : null, sourceEvent, this.gate.prices.versions(sessionId, this.virtualNow(sessionId)));
     const row = this.byKey(sessionId, key)!;
+    if (row.kind === 'send_mail') this.replaceOlderMails(row);
     if (row.state === 'held') this.askApproval(row);
     return row;
+  }
+
+  /** One unsent mail per person: the newest speaks for us. A mail that waits for the owner does not push out one that may go. */
+  private replaceOlderMails(row: OutboxRow): void {
+    if (row.state !== 'ready' && row.state !== 'held') return;
+    const subject = (JSON.parse(row.action) as Action).subject;
+    const older = this.db
+      .prepare("SELECT * FROM outbox WHERE session_id=? AND kind='send_mail' AND state IN ('ready','held') AND seq<>? AND COALESCE(source_event,0)<? AND json_extract(action,'$.subject')=?")
+      .all(row.session_id, row.seq, row.source_event ?? 0, subject) as OutboxRow[];
+    for (const o of older) {
+      if (row.state === 'held' && o.state === 'ready') continue;
+      this.voidRequests(o);
+      this.db.prepare("UPDATE outbox SET state='stale', error='replaced by a newer mail' WHERE seq=?").run(o.seq);
+    }
+  }
+
+  /** Calls booked or being booked with this person. */
+  calls(sessionId: string, subject: string): { when: string; state: string; virtual_ms: number }[] {
+    return this.db
+      .prepare(`SELECT json_extract(o.action,'$.payload.when') "when", o.state, COALESCE(e.virtual_ms,0) virtual_ms FROM outbox o LEFT JOIN event e ON e.seq=o.source_event
+                WHERE o.session_id=? AND o.kind='book_call' AND json_extract(o.action,'$.subject')=? AND o.state NOT IN ('blocked','declined','stale','dead') ORDER BY o.seq`)
+      .all(sessionId, subject) as { when: string; state: string; virtual_ms: number }[];
+  }
+
+  /** An order that went out, or may have. */
+  hasOrder(sessionId: string, subject: string): boolean {
+    return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='place_order' AND state IN ('done','sending','uncertain') AND json_extract(action,'$.subject')=?").get(sessionId, subject) !== undefined;
   }
 
   byKey(sessionId: string, idemKey: string): OutboxRow | undefined {

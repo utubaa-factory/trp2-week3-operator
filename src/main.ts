@@ -7,7 +7,7 @@ import { createApp } from './frontdoor/server.ts';
 import { callLive } from './model/live.ts';
 import { FreeTierRouter } from './model/model.ts';
 import { readSeed } from './registry/registry.ts';
-import { openDb } from './store/db.ts';
+import { lockDb, openDb } from './store/db.ts';
 
 const env = z
   .object({
@@ -23,6 +23,7 @@ const env = z
 const log = (msg: string, extra: Record<string, unknown> = {}): void => console.log(JSON.stringify({ at: new Date().toISOString(), msg, ...extra }));
 
 mkdirSync(dirname(env.DB_PATH), { recursive: true });
+const unlock = lockDb(env.DB_PATH);
 const db = openDb(env.DB_PATH);
 const model = new FreeTierRouter(db, callLive, process.env);
 // No services are connected yet: the world's mail, calendar and approval tools are not published.
@@ -35,6 +36,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const)
     server.close();
     void engine.close().then(() => {
       engine.db.close();
+      unlock();
       process.exit(0);
     });
   });

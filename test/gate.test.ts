@@ -27,7 +27,11 @@ describe('gate', () => {
   it("holds another product's price when the product is named", () =>
     expect(tier({ ...body('The pilot is $400.'), product_id: 'delivery-harness' })).toBe('wait_for_owner'));
   it('holds a discount', () => expect(tier(body('Here is 40% off.'))).toBe('wait_for_owner'));
-  it('holds pilot orders', () => expect(tier({ kind: 'place_order', subject: 'fernway', step: 'pilot' })).toBe('wait_for_owner'));
+  it('holds pilot orders', () => {
+    const { engine } = setup();
+    engine.db.prepare("INSERT INTO prospect (session_id,id,name,stage) VALUES (?,'fernway','F','pilot_agreed')").run(S);
+    expect(tier({ kind: 'place_order', subject: 'fernway', step: 'pilot' }, engine)).toBe('wait_for_owner');
+  });
   it('blocks figures nobody can back up, but not ones from the evidence', () => {
     expect(tier(body('It is 99% bug free.'))).toBe('never');
     expect(tier(body('Discovery found 17 out of 17 hidden requirements.'))).toBe('act');

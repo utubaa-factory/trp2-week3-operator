@@ -3,42 +3,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { team } from '../src/agents/team.ts';
-import { NotSent } from '../src/engine.ts';
-import type { Model } from '../src/model/model.ts';
-import type { ActionInput } from '../src/policy/gate.ts';
 import { openDb } from '../src/store/db.ts';
 import { fakeMail, mail, openRequest, S, setup } from './helpers.ts';
+import { nothing, world, type Call } from './world.ts';
 
-type Call = [string, Record<string, unknown>];
-const nothing: Call[] = [['no_action', { why: 'nothing to do' }]];
-/** Everything goes through the real team, engine and gate; only the model's answers and the outside services are scripted. */
-function world(answer: (agent: string, trigger: string) => Call[] = () => nothing) {
-  const model: Model = {
-    generate: async (_r, req) => {
-      const c = String(req.messages[0]!.content);
-      return { model: 'scripted', text: '', inputTokens: 1, outputTokens: 1, listUsd: 0, messages: [], toolCalls: answer(req.agent, c.slice(c.indexOf('# trigger'))).map(([name, input], i) => ({ id: `c${i}`, name, input })) };
-    },
-  };
-  const sent: ActionInput[] = [];
-  const net = { mailDown: false };
-  const service = { idempotent: true, send: async ({ action }: { action: ActionInput }) => { if (action.kind === 'send_mail' && net.mailDown) throw new NotSent('down'); sent.push(action); return {}; } };
-  const { engine, clock } = setup({ handler: team(model), services: { mail: service, approvals: service, delivery: service, pipeline: service, calendar: service } });
-  let n = 0;
-  const drain = async () => { for (let i = 0; i < 3; i++) { await engine.drain(); clock.now += 61_000; } };
-  const event = async (body: Record<string, unknown>) => { engine.events.ingest(S, `e${++n}`, body, n, { hold: body.type === 'owner_message' ? '*' : null }); await drain(); };
-  const of = (kind: string) => sent.filter((a) => a.kind === kind);
-  const requests = () => of('request_approval').map((a) => a.payload as { ref: string; action: ActionInput });
-  return {
-    engine, net, drain, event, requests,
-    mails: () => of('send_mail').map((a) => String(a.payload!.body)),
-    orders: () => of('place_order'),
-    notes: () => JSON.stringify(of('notify_owner')),
-    owner: (ref: string, approve: boolean) => event({ type: 'owner_decision', ref, approve }),
-    prospect: () => event({ type: 'prospect_added', prospect: { id: 'hana', name: 'Hana', email: 'hana@fernway.test', company: 'Fernway' } }),
-    writes: (body: string) => event({ type: 'mail_received', from: 'hana@fernway.test', body }),
-  };
-}
 const says = (text: string) => mail({ payload: { subject: 'Pilot', body: text } });
 const priceTo = (amount: number): Call[] => [['change_price', { product_id: 'delivery-harness', price_id: 'pilot', amount }]];
 
@@ -169,7 +137,7 @@ describe('the database', () => {
     try {
       const path = join(dir, 'v1.sqlite');
       const v1 = new DatabaseSync(path);
-      v1.exec(`CREATE TABLE session (id TEXT PRIMARY KEY) STRICT; CREATE TABLE event (seq INTEGER PRIMARY KEY) STRICT; INSERT INTO session VALUES ('s');
+      v1.exec(`CREATE TABLE session (id TEXT PRIMARY KEY) STRICT; CREATE TABLE event (seq INTEGER PRIMARY KEY, session_id TEXT, state TEXT) STRICT; CREATE TABLE memory (seq INTEGER PRIMARY KEY) STRICT; INSERT INTO session VALUES ('s');
         CREATE TABLE outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES session(id), idem_key TEXT NOT NULL, kind TEXT NOT NULL, action TEXT NOT NULL, action_hash TEXT NOT NULL,
           state TEXT NOT NULL, tier TEXT NOT NULL, reasons TEXT NOT NULL, policy_hash TEXT NOT NULL, approved_action_hash TEXT, approved_policy_hash TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
           contact_hash TEXT, source_event INTEGER, result TEXT, error TEXT, UNIQUE (session_id, idem_key)) STRICT;

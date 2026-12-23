@@ -14,4 +14,4 @@ context:
 triggers: ["stage_changed:pilot_agreed", order_status, quote_honored]
 ---
 When a pilot is agreed, place one order that states what the customer asked for in their own terms. The owner approves it before it goes out; do not tell the customer it has started until an order status says so.
-When an order status arrives, tell the customer what changed in one short mail. Set stage to delivered when it is delivered.
+When an order status arrives, tell the customer what changed in one short mail.
