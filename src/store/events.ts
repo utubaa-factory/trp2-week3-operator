@@ -64,16 +64,24 @@ export class Events {
     this.db.prepare("UPDATE event SET state='done', error=NULL WHERE seq=?").run(seq);
   }
 
-  fail(e: StoredEvent, error: string, now: number): void {
+  /** True when this was the last try. A given-up event keeps its hold until the owner answers. */
+  fail(e: StoredEvent, error: string, now: number): boolean {
     const dead = e.attempts >= this.retry.maxAttempts;
     this.db
       .prepare('UPDATE event SET state=?, next_at=?, error=? WHERE seq=?')
       .run(dead ? 'dead' : 'pending', now + backoff(this.retry, e.attempts), error, e.seq);
+    return dead;
   }
 
   /** No capacity right now (for example every free model is at its limit): wait without using up an attempt. */
   defer(e: StoredEvent, untilMs: number, reason: string): void {
     this.db.prepare("UPDATE event SET state='pending', attempts=attempts-1, next_at=?, error=? WHERE seq=?").run(untilMs, reason, e.seq);
+  }
+
+  /** The owner's answer about a given-up event: try again from the start, or leave it. False if it is not given up (any more). */
+  resolveFailed(seq: number, retry: boolean): boolean {
+    const sql = retry ? "UPDATE event SET state='pending', attempts=0, next_at=0 WHERE seq=? AND state='dead'" : "UPDATE event SET state='done', error='skipped by the owner: ' || COALESCE(error,'') WHERE seq=? AND state='dead'";
+    return this.db.prepare(sql).run(seq).changes === 1;
   }
 
   recover(): void {

@@ -17,6 +17,8 @@ export type Decision = {
   registryChanges?: { kind: Kind; id: string; body: unknown; effectiveMs?: number }[];
   /** `ref` is the approval request's own id, never the action's key. */
   approvals?: { ref: string; approve: boolean }[];
+  /** The owner's answers about events we gave up on. */
+  failed?: { seq: number; retry: boolean }[];
 };
 export type Handler = (event: StoredEvent) => Promise<Decision>;
 
@@ -89,13 +91,29 @@ export class Engine {
       for (const r of d.registryChanges ?? [])
         this.registry.put(event.session_id, r.kind, r.id, r.body, r.effectiveMs ?? event.virtual_ms, `event:${event.seq}`);
       if (d.registryChanges?.some((r) => r.kind === 'products')) this.outbox.rejectOutdated(event.session_id);
-      for (const a of d.approvals ?? []) {
-        if (this.outbox.decide(event.session_id, a.ref, a.approve) === 'old')
-          this.outbox.enqueue(event.session_id, { kind: 'notify_owner', subject: 'owner', step: `old-answer/${event.event_key}/${a.ref}`, payload: { note: 'Your answer was for an older version of this request, so I did not use it. If it still needs you, a new request is waiting.' } }, event.seq);
+      const old = [
+        ...(d.approvals ?? []).filter((a) => this.outbox.decide(event.session_id, a.ref, a.approve) === 'old').map((a) => a.ref),
+        ...(d.failed ?? []).filter((f) => !this.events.resolveFailed(f.seq, f.retry)).map((f) => `event/${f.seq}`),
+      ];
+      for (const ref of old) {
+        this.outbox.enqueue(event.session_id, { kind: 'notify_owner', subject: 'owner', step: `old-answer/${event.event_key}/${ref}`, payload: { note: 'Your answer was for an older version of this request, so I did not use it. If it still needs you, a new request is waiting.' } }, event.seq);
       }
       for (const a of d.actions ?? []) this.outbox.enqueue(event.session_id, a, event.seq);
       this.events.done(event.seq);
     });
+  }
+
+  /** Nobody else would notice a given-up event, and its hold keeps stopping mails. So the owner decides: again, or skip. */
+  private askAboutFailed(event: StoredEvent, error: string): void {
+    const s = event.session_id;
+    const b = event.body;
+    const p = this.crm.prospect(s, String(b.prospect_id ?? '')) ?? this.crm.byEmail(s, String(b.from ?? ''));
+    const row = this.db.prepare('SELECT hold, (SELECT COUNT(*) FROM outbox WHERE source_event=event.seq AND kind=\'ask_owner\') asked FROM event WHERE seq=?').get(event.seq) as { hold: string | null; asked: number };
+    const held = row.hold === '*' ? ' Until you answer, all mails are on hold.' : row.hold ? ` Until you answer, mails to ${p?.name ?? 'this person'} are on hold.` : '';
+    const question =
+      `I could not handle this ${String(b.type ?? 'event')}${p ? ` about ${p.name}` : ''} after ${event.attempts} tries (${error.slice(0, 200)}).${held} ` +
+      `Yes: try again. No: skip it; I will do nothing about it. It said: ${String(b.body ?? b.text ?? JSON.stringify(b)).slice(0, 500)}`;
+    this.outbox.enqueue(s, { kind: 'ask_owner', subject: p?.id ?? 'owner', step: `failed/${event.event_key}/${row.asked}`, payload: { question, failed_event: event.seq } }, event.seq);
   }
 
   /**
@@ -149,7 +167,7 @@ export class Engine {
         this.o.log?.('event deferred', { seq: event.seq, wait_ms: e.waitMs, reason: e.message });
         return true;
       }
-      this.events.fail(event, text(e), this.now());
+      tx(this.db, () => { if (this.events.fail(event, text(e), this.now())) this.askAboutFailed(event, text(e)); });
       this.o.log?.('event failed', { seq: event.seq, attempt: event.attempts, error: text(e) });
     }
     return true;

@@ -90,6 +90,7 @@ export function team(model: Model): (engine: Engine) => Handler {
         const a = JSON.parse(asked?.action ?? row.action) as Action;
         const comment = str(body.comment);
         const tell = (text: string): Rec[] => (crm.prospect(s, a.subject) ? [{ t: 'event', key: `answer/${event.event_key}`, body: { type: 'owner_answer', prospect_id: a.subject, text } }] : []);
+        if (row.kind === 'ask_owner' && typeof a.payload.failed_event === 'number') return { failed: [{ seq: a.payload.failed_event, retry: approve }] };
         if (row.kind === 'ask_owner') return { records: tell(`The owner answered "${String(a.payload.question)}": ${comment ?? (approve ? 'yes' : 'no')}`) };
         if (row.kind === 'honor_quote' && !approve) return { approvals: [{ ref: asked!.id, approve }], records: [{ t: 'event', key: `redraft/${asked!.id}`, body: { type: 'redraft', prospect_id: a.subject, kind: 'place_order', ref: row.idem_key } }] };
         return { approvals: [{ ref: asked!.id, approve }], records: approve ? [] : tell(`The owner declined this ${row.kind}: ${JSON.stringify(a.payload)}${comment ? `. Reason: ${comment}` : ''}`) };
