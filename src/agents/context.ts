@@ -15,6 +15,12 @@ const block = (tag: string, s: string): string => `<${tag}>\n${s.replace(/<(\/?)
 export const quote = (s: string): string => block('prospect_words', s);
 export const quoteOutside = (s: string): string => block('outside_words', s);
 
+const UNSENT = 'your next mail replaces it, so repeat what still matters';
+/** What an agent must know about a mail of ours that did not simply arrive. */
+const NOT_DELIVERED: Record<string, string> = {
+  ready: ` (not sent yet; ${UNSENT})`, held: ` (not sent yet; ${UNSENT})`, dead: ` (never arrived; ${UNSENT})`, sending: ' (may not have arrived)', uncertain: ' (may not have arrived)',
+};
+
 /** Lines of one source, most important first; `fixed` sources may never be shortened. */
 function lines(engine: Engine, sessionId: string, now: number, subject: string | null, source: Source): { fixed: boolean; items: string[]; newestFirst?: boolean } {
   const { registry, crm } = engine;
@@ -68,7 +74,7 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
         newestFirst: true,
         items: t.reverse().map((m) => {
           const body = `${m.title ? `Subject: ${m.title}\n` : ''}${m.body}`;
-          return m.from === 'them' ? `They wrote:\n${quote(body)}` : `We wrote${m.state === 'done' ? '' : ' (not sent yet; your next mail replaces it, so repeat what still matters)'}:\n${body}`;
+          return m.from === 'them' ? `They wrote:\n${quote(body)}` : `We wrote${NOT_DELIVERED[m.state] ?? ''}:\n${body}`;
         }),
       };
     }

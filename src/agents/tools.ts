@@ -252,5 +252,6 @@ export function mergeDecisions(all: Decision[]): Decision {
     registryChanges: all.flatMap((d) => d.registryChanges ?? []),
     approvals: all.flatMap((d) => d.approvals ?? []),
     failed: all.flatMap((d) => d.failed ?? []),
+    sends: all.flatMap((d) => d.sends ?? []),
   };
 }

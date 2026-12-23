@@ -15,7 +15,10 @@ export type OutboxRow = {
 export type Claimed = { row: OutboxRow; action: Action; service: string };
 
 /** Messages to the owner. They never wait for approval themselves, and a pending owner instruction does not hold them back. */
-const OWNER_KINDS = ['ask_owner', 'request_approval', 'notify_owner'];
+export const OWNER_KINDS = ['ask_owner', 'request_approval', 'notify_owner'];
+
+/** Kept in `result` when the owner chose not to try a stuck send again. */
+const LEFT = '"left by the owner"';
 
 const stateFor = (v: Verdict): OutboxState => (v.tier === 'never' ? 'blocked' : v.tier === 'wait_for_owner' ? 'held' : 'ready');
 
@@ -49,7 +52,7 @@ export class Outbox {
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT (session_id, idem_key) DO UPDATE SET action=excluded.action, action_hash=excluded.action_hash, state=excluded.state,
            tier=excluded.tier, reasons=excluded.reasons, policy_hash=excluded.policy_hash, contact_hash=excluded.contact_hash, source_event=excluded.source_event,
-           registry_version=excluded.registry_version, approved_action_hash=NULL, approved_policy_hash=NULL, attempts=0, next_at=0, error=NULL
+           registry_version=excluded.registry_version, approved_action_hash=NULL, approved_policy_hash=NULL, attempts=0, next_at=0, error=NULL, result=NULL
          WHERE outbox.state IN ('blocked','stale') OR (outbox.state='declined' AND outbox.action_hash<>excluded.action_hash)`,
       )
       .run(sessionId, key, action.kind, JSON.stringify(action), sha256(action), stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, action.to ? contactHash(action.to) : null, sourceEvent, this.gate.prices.versions(sessionId, this.virtualNow(sessionId)));
@@ -59,12 +62,12 @@ export class Outbox {
     return row;
   }
 
-  /** One unsent mail per person: the newest speaks for us. A mail that waits for the owner does not push out one that may go. */
+  /** One unsent mail per person: the newest speaks for us, also over one that failed. A mail that waits for the owner does not push out one that may go. */
   private replaceOlderMails(row: OutboxRow): void {
     if (row.state !== 'ready' && row.state !== 'held') return;
     const subject = (JSON.parse(row.action) as Action).subject;
     const older = this.db
-      .prepare("SELECT * FROM outbox WHERE session_id=? AND kind='send_mail' AND state IN ('ready','held') AND seq<>? AND COALESCE(source_event,0)<? AND json_extract(action,'$.subject')=?")
+      .prepare("SELECT * FROM outbox WHERE session_id=? AND kind='send_mail' AND state IN ('ready','held','dead') AND seq<>? AND COALESCE(source_event,0)<? AND json_extract(action,'$.subject')=?")
       .all(row.session_id, row.seq, row.source_event ?? 0, subject) as OutboxRow[];
     for (const o of older) {
       if (row.state === 'held' && o.state === 'ready') continue;
@@ -219,12 +222,13 @@ export class Outbox {
     });
   }
 
-  /** The service certainly did not act: safe to try again. */
-  retryLater(row: OutboxRow, error: string, now: number): void {
-    const dead = row.attempts >= this.retry.maxAttempts;
+  /** The service certainly did not act: safe to try again. Messages to the owner are never given up. True when this was the last try. */
+  retryLater(row: OutboxRow, error: string, now: number): boolean {
+    const dead = row.result === LEFT || (row.attempts >= this.retry.maxAttempts && !OWNER_KINDS.includes(row.kind));
     this.db
       .prepare('UPDATE outbox SET state=?, next_at=?, error=? WHERE seq=?')
-      .run(dead ? 'dead' : 'ready', now + backoff(this.retry, row.attempts), error, row.seq);
+      .run(dead ? 'dead' : 'ready', now + backoff(this.retry, Math.max(1, row.attempts)), error, row.seq);
+    return dead && row.result !== LEFT;
   }
 
   dead(seq: number, error: string): void {
@@ -236,6 +240,33 @@ export class Outbox {
     this.db
       .prepare("UPDATE outbox SET state='uncertain', next_at=?, error=? WHERE seq=?")
       .run(now + backoff(this.retry, Math.max(1, row.attempts)), error, row.seq);
+  }
+
+  /** A lookup failed. True once, when it has failed as often as we would retry a send; looking up goes on after that. */
+  lookupFailed(row: OutboxRow, error: string, now: number): boolean {
+    this.uncertain(row, error, now);
+    this.db.prepare('UPDATE outbox SET attempts=attempts+1 WHERE seq=?').run(row.seq);
+    return row.attempts + 1 === this.retry.maxAttempts && row.result === null;
+  }
+
+  /** How often the owner was asked about this send. */
+  timesAsked(seq: number): number {
+    return (this.db.prepare("SELECT COUNT(*) n FROM outbox WHERE kind='ask_owner' AND json_extract(action,'$.payload.failed_send')=?").get(seq) as { n: number }).n;
+  }
+
+  /** The owner's answer about a stuck send: try again, or leave it for good. False unless it answers the latest question. */
+  resolveFailed(seq: number, round: number, retry: boolean): boolean {
+    if (round !== this.timesAsked(seq)) return false;
+    const sql = retry ? "UPDATE outbox SET state='ready', attempts=0, next_at=0" : `UPDATE outbox SET result='${LEFT}'`;
+    return this.db.prepare(`${sql} WHERE seq=? AND state IN ('dead','uncertain') AND result IS NULL`).run(seq).changes === 1;
+  }
+
+  serviceOf(row: OutboxRow): string {
+    return this.gate.check(row.session_id, JSON.parse(row.action) as Action, this.virtualNow(row.session_id)).service ?? '';
+  }
+
+  allUncertain(): OutboxRow[] {
+    return this.db.prepare("SELECT * FROM outbox WHERE state='uncertain' ORDER BY seq").all() as OutboxRow[];
   }
 
   nextUncertain(now: number, services: string[]): OutboxRow | undefined {

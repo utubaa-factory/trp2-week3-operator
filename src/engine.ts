@@ -6,7 +6,7 @@ import type { Kind } from './registry/schemas.ts';
 import { Crm, type Rec } from './store/crm.ts';
 import { tx, type Db } from './store/db.ts';
 import { Events, type Retry, type StoredEvent } from './store/events.ts';
-import { Outbox, type OutboxRow } from './store/outbox.ts';
+import { Outbox, OWNER_KINDS, type OutboxRow } from './store/outbox.ts';
 import { Sessions } from './store/sessions.ts';
 
 /** What handling one event led to. Stored in one transaction with the event itself, or not at all. */
@@ -19,6 +19,8 @@ export type Decision = {
   approvals?: { ref: string; approve: boolean }[];
   /** The owner's answers about events we gave up on. */
   failed?: { seq: number; retry: boolean }[];
+  /** The owner's answers about sends that failed or may have failed. `round` is the question it answers. */
+  sends?: { seq: number; round: number; retry: boolean }[];
 };
 export type Handler = (event: StoredEvent) => Promise<Decision>;
 
@@ -80,6 +82,8 @@ export class Engine {
     // One process owns the database, so anything left half-done belongs to a process that died.
     this.events.recover();
     this.outbox.recover();
+    // A send that was cut off and cannot be looked up will not settle by itself.
+    tx(db, () => { for (const row of this.outbox.allUncertain()) if (!this.outbox.timesAsked(row.seq)) this.unsettled(row, row.error ?? 'outcome unknown'); });
   }
 
   commit(event: StoredEvent, d: Decision): void {
@@ -94,6 +98,7 @@ export class Engine {
       const old = [
         ...(d.approvals ?? []).filter((a) => this.outbox.decide(event.session_id, a.ref, a.approve) === 'old').map((a) => a.ref),
         ...(d.failed ?? []).filter((f) => !this.events.resolveFailed(f.seq, f.retry)).map((f) => `event/${f.seq}`),
+        ...(d.sends ?? []).filter((x) => !this.outbox.resolveFailed(x.seq, x.round, x.retry)).map((x) => `send/${x.seq}/${x.round}`),
       ];
       for (const ref of old) {
         this.outbox.enqueue(event.session_id, { kind: 'notify_owner', subject: 'owner', step: `old-answer/${event.event_key}/${ref}`, payload: { note: 'Your answer was for an older version of this request, so I did not use it. If it still needs you, a new request is waiting.' } }, event.seq);
@@ -178,22 +183,51 @@ export class Engine {
     if (!c) return false;
     const service = this.services[c.service];
     if (!service) {
-      this.outbox.dead(c.row.seq, `no service connected for ${c.service}`);
+      this.giveUp(c.row, `no service connected for ${c.service}`);
       return true;
     }
     try {
       const signal = AbortSignal.timeout(this.o.sendTimeoutMs ?? 30_000);
       this.outbox.done(c.row.seq, await service.send({ sessionId: c.row.session_id, idemKey: c.row.idem_key, action: c.action, signal }));
     } catch (e) {
-      if (e instanceof NotSent) this.outbox.retryLater(c.row, text(e), this.now());
-      else if (e instanceof Refused) this.outbox.dead(c.row.seq, text(e));
-      else this.outbox.uncertain(c.row, text(e), this.now());
+      if (e instanceof NotSent) this.tryLater(c.row, text(e));
+      else if (e instanceof Refused) this.giveUp(c.row, text(e));
+      else tx(this.db, () => { this.outbox.uncertain(c.row, text(e), this.now()); this.unsettled(c.row, text(e)); });
       this.o.log?.('send failed', { seq: c.row.seq, service: c.service, attempt: c.row.attempts, error: text(e) });
     }
     return true;
   }
 
-  /** Settles sends whose outcome is unknown. A service with neither a key nor a lookup leaves the row for the owner. */
+  private tryLater(row: OutboxRow, error: string): void {
+    tx(this.db, () => { if (this.outbox.retryLater(row, error, this.now())) this.askAboutSend(row, error, false); });
+  }
+
+  private giveUp(row: OutboxRow, error: string): void {
+    tx(this.db, () => { this.outbox.dead(row.seq, error); this.askAboutSend(row, error, false); });
+  }
+
+  /** An unknown outcome nobody can look up. The owner decides, except about messages to the owner: those are simply repeated. */
+  private unsettled(row: OutboxRow, error: string): void {
+    const service = this.services[this.outbox.serviceOf(row)];
+    if (service && (service.idempotent || service.find)) return;
+    if (OWNER_KINDS.includes(row.kind)) this.outbox.retryLater(row, error, this.now());
+    else this.askAboutSend(row, error, true);
+  }
+
+  /** Nobody else would notice a stuck send. A question about a question would go out the same broken way, so those are only logged. */
+  private askAboutSend(row: OutboxRow, error: string, maybeDone: boolean): void {
+    if (OWNER_KINDS.includes(row.kind)) return;
+    const a = JSON.parse(row.action) as Action;
+    const name = this.crm.prospect(row.session_id, a.subject)?.name ?? a.subject;
+    const what = String(a.payload.body ?? a.payload.request ?? a.payload.when ?? JSON.stringify(a.payload)).slice(0, 500);
+    const round = this.outbox.timesAsked(row.seq) + 1;
+    const question = maybeDone
+      ? `I cannot tell whether this ${row.kind} for ${name} went through (${error.slice(0, 200)}). It may have gone out already. Yes: send it again; it could then happen twice. No: leave it as it is. It said: ${what}`
+      : `This ${row.kind} for ${name} was not sent (${error.slice(0, 200)}). Yes: try again. No: leave it unsent. It said: ${what}`;
+    this.outbox.enqueue(row.session_id, { kind: 'ask_owner', subject: a.subject, step: `send/${row.seq}/${round}`, payload: { question, failed_send: row.seq, round } }, row.source_event);
+  }
+
+  /** Settles sends whose outcome is unknown. A service with neither a key nor a lookup is asked about in unsettled(). */
   private async settleOne(): Promise<boolean> {
     const settleable = Object.entries(this.services).filter(([, s]) => s.idempotent || s.find);
     for (const [name, service] of settleable) {
@@ -202,9 +236,9 @@ export class Engine {
       try {
         const found = service.find ? await service.find({ sessionId: row.session_id, idemKey: row.idem_key, action: JSON.parse(row.action) as ActionInput }) : null;
         if (found !== null) this.outbox.done(row.seq, found);
-        else this.outbox.retryLater(row, row.error ?? 'outcome unknown', this.now());
+        else this.tryLater(row, row.error ?? 'outcome unknown');
       } catch (e) {
-        this.outbox.uncertain(row, text(e), this.now());
+        tx(this.db, () => { if (this.outbox.lookupFailed(row, text(e), this.now())) this.askAboutSend(row, text(e), true); });
       }
       return true;
     }
