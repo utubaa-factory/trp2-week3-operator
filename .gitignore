@@ -6,3 +6,14 @@ node_modules/
 secrets/
 .superpowers/
 data/
+
+# Sealed scenario halves, and notes that give their answers away. Never publish these.
+world/scenarios/*/sealed.yaml
+world/scenarios/*/rubric.yaml
+world/scenarios/README.md
+world/components.md
+world/NOTES.md
+world/INTERVIEW.md
+world/revise-round*.py
+world/repack.sh
+docs/superpowers/plans/2026-12-21-interim-world.md
