@@ -118,6 +118,11 @@ ALTER TABLE memory ADD COLUMN state TEXT NOT NULL DEFAULT 'current' CHECK (state
 ALTER TABLE memory ADD COLUMN replaced_by INTEGER;
 PRAGMA user_version = 4;`;
 
+/** Why a model call failed, and what it cost against the tokens-per-minute limit. */
+const TO_V5 = `ALTER TABLE model_call ADD COLUMN error TEXT;
+ALTER TABLE model_call ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version = 5;`;
+
 const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
 const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
 INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
@@ -129,11 +134,12 @@ export function openDb(path: string): Db {
   // FULL: an acknowledged event must survive a power loss, not only a process crash.
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4));
-  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4));
-  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4));
-  else if (version === 3) tx(db, () => db.exec(TO_V4));
-  else if (version !== 4) throw new Error(`database schema version ${version} is not supported`);
+  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5));
+  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5));
+  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5));
+  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5));
+  else if (version === 4) tx(db, () => db.exec(TO_V5));
+  else if (version !== 5) throw new Error(`database schema version ${version} is not supported`);
   return db;
 }
 

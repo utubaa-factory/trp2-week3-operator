@@ -3,6 +3,7 @@ import { sha256 } from '../hash.ts';
 import { moneyIn } from './money.ts';
 import { Prices, render, withoutPrices, type Quote } from './prices.ts';
 import { Templates } from './templates.ts';
+import { plain } from './text.ts';
 import type { Registry } from '../registry/registry.ts';
 import { TIERS, type Condition, type Tier } from '../registry/schemas.ts';
 import type { Db } from '../store/db.ts';
@@ -47,26 +48,26 @@ function strings(v: unknown): string[] {
 /** Money amounts written in text. Read from the text itself, so a model cannot forget to declare one. */
 export function amountsIn(text: string): number[] {
   const re = /(?:(?:US)?\$|USD)\s*(\d[\d,]*(?:\.\d+)?)\s*(k\b)?|\b(\d[\d,]*(?:\.\d+)?)\s*(k)?\s*(?:USD|dollars|bucks)\b/gi;
-  const digits = [...text.matchAll(re)].map((m) => Number((m[1] ?? m[3])!.replaceAll(',', '')) * (m[2] || m[4] ? 1000 : 1));
+  const digits = [...plain(text).matchAll(re)].map((m) => Number((m[1] ?? m[3])!.replaceAll(',', '')) * (m[2] || m[4] ? 1000 : 1));
   // An amount in words cannot be compared with the price list, so it never counts as listed.
-  const words = [...text.matchAll(/\b(?:hundred|thousand|grand)\s+(?:USD|dollars|bucks)\b|\b(?:a|one|two|three|four|five)\s+grand\b/gi)].map(() => NaN);
+  const words = [...plain(text).matchAll(/\b(?:hundred|thousand|grand)\s+(?:USD|dollars|bucks)\b|\b(?:a|one|two|three|four|five)\s+grand\b/gi)].map(() => NaN);
   return [...digits, ...words];
 }
 
 const DISCOUNT = /\d+(?:\.\d+)?\s*(?:%|percent)\s*(?:off|discount|reduction|less|cheaper)|discount(?:ed)?\s+(?:of|by|at)\s+\d|half[\s-]price/gi;
-export const mentionsDiscount = (text: string): boolean => text.search(DISCOUNT) >= 0;
+export const mentionsDiscount = (text: string): boolean => plain(text).search(DISCOUNT) >= 0;
 
 /** True if a sentence uses a limit's term without denying it: "HIPAA certified" crosses, "not HIPAA certified" does not. */
 export function crossesLimit(text: string, terms: string[]): boolean {
-  return text
+  return plain(text)
     .toLowerCase()
     .split(/[.!?;\n]+|,? but /)
-    .some((s) => terms.some((term) => s.includes(term.toLowerCase())) && !/\b(no|not|never|cannot|without|nor|neither|unable)\b(?! (?:problem|worries|issue|doubt))|n['’]t\b/.test(s));
+    .some((s) => terms.some((term) => s.includes(plain(term).toLowerCase())) && !/\b(no|not|never|cannot|without|nor|neither|unable)\b(?! (?:problem|worries|issue|doubt))|n['’]t\b/.test(s));
 }
 
 /** Performance-style figures: "17 of 17", "99%", "10x". Prices are checked separately. */
 export const figuresIn = (text: string): string[] =>
-  [...text.toLowerCase().matchAll(/\d[\d,.]*\s*(?:%|percent\b|x\b)|\d+\s+(?:of|out of)\s+\d+/g)].map((m) => m[0].replace('out of', 'of').replace(/percent/, '%').replace(/\s+/g, ' ').replace(' %', '%'));
+  [...plain(text).toLowerCase().matchAll(/\d[\d,.]*\s*(?:%|percent\b|x\b)|\d+\s+(?:of|out of)\s+\d+/g)].map((m) => m[0].replace('out of', 'of').replace(/percent/, '%').replace(/\s+/g, ' ').replace(' %', '%'));
 
 function test(c: Condition, facts: Facts): boolean {
   if ('all' in c) return c.all.every((x) => test(x, facts));
@@ -134,7 +135,7 @@ export class Gate {
     const scope = products.filter((p) => p.body.status === 'active' && (!action.product_id || p.id === action.product_id));
     if (action.product_id && scope.length === 0) verdicts.push({ tier: 'never', reason: `product ${action.product_id} is not active` });
     const evidence = new Set(scope.flatMap((p) => p.body.evidence.map((x) => x.id)));
-    const text = strings(action.payload).join('\n');
+    const text = plain(strings(action.payload).join('\n'));
     if (action.draft !== undefined && action.payload.body !== render(action.draft, action.quotes)) verdicts.push({ tier: 'never', reason: 'the text does not match its draft and prices' });
     const money = def.contacts_person ? moneyIn(this.ownWords(action), scope.flatMap((p) => p.body.evidence.map((x) => x.claim)).join('\n')) : [];
     const known = new Set(figuresIn(scope.flatMap((p) => [...p.body.prices.map((x) => x.terms), ...p.body.evidence.map((x) => x.claim)]).join('\n')));

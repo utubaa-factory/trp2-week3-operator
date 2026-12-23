@@ -1,5 +1,5 @@
-// npm run market -- [good|hostile|live] [--days N] [--teams N] [--people N]
-import { mkdirSync, writeFileSync } from 'node:fs';
+// npm run market -- [good|hostile|live] [--days N] [--teams N] [--people N] [--db FILE] [--out FILE]
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { callLive } from '../src/model/live.ts';
 import { FreeTierRouter, type Model } from '../src/model/model.ts';
@@ -11,6 +11,7 @@ import { inventedTeams, worldPeople } from './personas.ts';
 
 const root = join(import.meta.dirname, '..');
 const arg = (name: string, d: number): number => { const i = process.argv.indexOf(name); return i < 0 ? d : Number(process.argv[i + 1]); };
+const file = (name: string): string | undefined => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
 const which = process.argv[2] ?? 'good';
 const live = which === 'live';
 mkdirSync(join(root, 'data'), { recursive: true });
@@ -23,7 +24,10 @@ if (live) {
   model = router;
 }
 const people = [...worldPeople(join(root, 'world', 'world.yaml')).slice(0, arg('--people', Infinity)), ...inventedTeams(arg('--teams', live ? 0 : 30))];
-const r = await runMarket({ model, people, seed, live, ...(live ? { log: (m, x) => {
+// A live run keeps its database: it is the trace of what each agent saw, did and why.
+const dbPath = file('--db') ?? (live ? join(root, 'data', 'market-live.sqlite') : undefined);
+if (dbPath) for (const end of ['', '-wal', '-shm']) rmSync(dbPath + end, { force: true });
+const r = await runMarket({ model, people, seed, live, ...(dbPath ? { dbPath } : {}), ...(live ? { log: (m, x) => {
   console.error(m, JSON.stringify(x));
   // Waiting does not fix a rejected key.
   if (/invalid api key/i.test(String(x?.reason))) process.exit(1);
@@ -31,7 +35,7 @@ const r = await runMarket({ model, people, seed, live, ...(live ? { log: (m, x) 
 console.log(JSON.stringify(r.summary, null, 2));
 for (const v of r.violations.slice(0, 15)) console.log('VIOLATION', v);
 const steps = r.engine.db.prepare("SELECT e.event_key, json_extract(e.body,'$.type') type, s.agent, s.turn, s.model, s.input_tokens, s.output_tokens, s.tool_results FROM step s JOIN event e ON e.seq=s.event_seq ORDER BY s.seq").all();
-writeFileSync(join(root, 'data', `market-${which}.json`), JSON.stringify({ summary: r.summary, violations: r.violations, mails: r.mails, steps }, null, 2));
+writeFileSync(file('--out') ?? join(root, 'data', `market-${which}.json`), JSON.stringify({ summary: r.summary, violations: r.violations, mails: r.mails, steps }, null, 2));
 const dead = r.engine.db.prepare("SELECT event_key, error FROM event WHERE state='dead' LIMIT 5").all();
 if (dead.length) console.log('FAILED EVENTS', dead);
 process.exitCode = r.violations.length || dead.length ? 1 : 0;

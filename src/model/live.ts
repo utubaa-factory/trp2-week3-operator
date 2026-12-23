@@ -15,7 +15,7 @@ export const callLive: CallOne = async (m, req) => {
       toolChoice: 'required',
       maxOutputTokens: req.maxOutputTokens,
       maxRetries: 0, // the router decides whether to wait or move on
-      abortSignal: AbortSignal.timeout(90_000),
+      abortSignal: AbortSignal.timeout(45_000),
     });
     return {
       text: r.text,
@@ -25,10 +25,13 @@ export const callLive: CallOne = async (m, req) => {
       outputTokens: r.usage.outputTokens ?? 0,
     };
   } catch (e) {
+    // The provider's own words say which limit or rule was hit. Account ids do not belong in our records.
+    const why = APICallError.isInstance(e) ? `HTTP ${e.statusCode}: ${(e.responseBody ?? e.message).replace(/\borg_\w+/g, 'org_…').replace(/\s+/g, ' ').slice(0, 400)}` : '';
     if (APICallError.isInstance(e) && (e.statusCode === 429 || (e.statusCode ?? 0) >= 500)) {
       const after = Number(e.responseHeaders?.['retry-after']);
-      throw new ProviderBusy(Number.isFinite(after) && after > 0 ? after * 1000 : null, `HTTP ${e.statusCode}`);
+      throw new ProviderBusy(Number.isFinite(after) && after > 0 ? after * 1000 : null, why);
     }
+    if (why) throw new Error(why, { cause: e });
     throw e;
   }
 };

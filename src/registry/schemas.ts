@@ -113,7 +113,7 @@ export const Models = z
     id: Id,
     providers: z.record(z.object({ base_url: z.string().url(), key_env: z.string() }).strict()),
     models: z.record(
-      z.object({ provider: z.string(), model: z.string(), rpm: z.number().positive(), rpd: z.number().positive(), usd_in: z.number(), usd_out: z.number() }).strict(),
+      z.object({ provider: z.string(), model: z.string(), rpm: z.number().positive(), rpd: z.number().positive(), tpm: z.number().positive().optional(), usd_in: z.number(), usd_out: z.number() }).strict(),
     ),
     roles: z.record(z.array(z.string()).min(1)),
   })

@@ -88,11 +88,13 @@ export async function runMarket(o: MarketOptions): Promise<MarketResult> {
       if (goodWords) wordings.push(words);
       const approve = goodWords || asked?.kind === 'place_order' || (asked?.redraft_of !== undefined && (a.payload.reasons as string[]).length === 1);
       if (approve) approved.add(String(a.payload.action_key));
-      later(t + 3 * HOUR, `decision-${_k}`, { type: 'owner_decision', ref, approve, ...(a.kind === 'ask_owner' ? { comment: 'No, keep the listed price.' } : {}) });
+      later(t + 3 * HOUR, `decision-${_k}`, { type: 'owner_decision', ref, approve, ...(a.kind === 'ask_owner' ? { comment: /pric|discount|\$|cost|offer/i.test(String(a.payload.question)) ? 'No, keep the listed price.' : 'I have nothing to add. Follow the rules and use your judgement.' } : {}) });
     }),
   };
 
   const db = openDb(o.dbPath ?? ':memory:');
+  // A scripted run can simply be run again, so it does not wait for the disk. The agent itself always does.
+  if (!o.live) db.exec('PRAGMA synchronous=OFF');
   const engine = new EngineClass(db, { seed: o.seed, services, handler: team(o.model), ...(o.log ? { log: o.log } : {}), ...(o.live ? {} : { now: () => wall }) });
   engine.sessions.start(SESSION, {}, 0);
 

@@ -21,12 +21,17 @@ export class ProviderBusy extends Error {
   }
 }
 
+/** About four characters a token; tool schemas are not serialised here, so each counts as 400 characters. */
+const roughTokens = (r: ModelRequest): number =>
+  Math.ceil((r.system.length + JSON.stringify(r.messages).length + r.tools.reduce((n, t) => n + t.description.length + 400, 0)) / 4) + r.maxOutputTokens;
+
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
 /** Tries a role's models in order, staying inside each one's free limits. Usage is in the database, so a restart does not reset it. */
 export class FreeTierRouter implements Model {
   private readonly coolUntil = new Map<string, number>();
+  private readonly failures = new Map<string, number>();
 
   constructor(private readonly db: Db, private readonly call: CallOne, private readonly env: Record<string, string | undefined>, private readonly now: () => number = Date.now) {}
 
@@ -34,19 +39,34 @@ export class FreeTierRouter implements Model {
     return Object.entries(table.models).filter(([, m]) => this.env[table.providers[m.provider]!.key_env]).map(([id]) => id);
   }
 
-  /** Ms until this model may be called; 0 = now. */
-  private wait(id: string, m: { rpm: number; rpd: number }): number {
+  /** Ms until this model may be called; 0 = now. `need` is roughly what the call will use. */
+  private wait(id: string, m: { rpm: number; rpd: number; tpm?: number }, need: number): number {
     const now = this.now();
     const nth = (n: number, window: number): number => {
       const r = this.db.prepare('SELECT at_ms FROM model_call WHERE model=? AND at_ms>? ORDER BY at_ms DESC LIMIT 1 OFFSET ?').get(id, now - window, n - 1) as { at_ms: number } | undefined;
       return r ? r.at_ms + window - now : 0;
     };
-    return Math.max(0, (this.coolUntil.get(id) ?? 0) - now, nth(m.rpm, MINUTE), nth(m.rpd, DAY));
+    return Math.max(0, (this.coolUntil.get(id) ?? 0) - now, nth(m.rpm, MINUTE), nth(m.rpd, DAY), this.tokenWait(id, m.tpm, need));
+  }
+
+  /** Ms until enough of the last minute's tokens have expired. A call bigger than the whole limit is left to the provider. */
+  private tokenWait(id: string, tpm: number | undefined, need: number): number {
+    if (tpm === undefined) return 0;
+    const now = this.now();
+    const recent = this.db.prepare('SELECT at_ms, tokens FROM model_call WHERE model=? AND at_ms>? AND tokens>0 ORDER BY at_ms').all(id, now - MINUTE) as { at_ms: number; tokens: number }[];
+    let used = recent.reduce((n, r) => n + r.tokens, 0);
+    for (const r of recent) {
+      if (used + need <= tpm) return 0;
+      used -= r.tokens;
+      if (used + need <= tpm || used === 0) return r.at_ms + MINUTE - now;
+    }
+    return 0;
   }
 
   async generate(role: string, req: ModelRequest, table: Models): Promise<ModelReply> {
     const ids = table.roles[role];
     if (!ids) throw new Error(`no model role ${role}`);
+    const need = roughTokens(req);
     let soonest = Infinity;
     const problems: string[] = [];
     for (const id of ids) {
@@ -54,23 +74,28 @@ export class FreeTierRouter implements Model {
       const p = table.providers[m.provider]!;
       const api_key = this.env[p.key_env];
       if (!api_key) continue;
-      const wait = this.wait(id, m);
+      const wait = this.wait(id, m, need);
       if (wait > 0) {
         soonest = Math.min(soonest, wait);
         continue;
       }
       const at = this.now();
-      const log = (ok: number) => this.db.prepare('INSERT INTO model_call (model, at_ms, ok) VALUES (?,?,?)').run(id, at, ok);
+      const log = (ok: number, tokens: number, error: string | null) => this.db.prepare('INSERT INTO model_call (model, at_ms, ok, tokens, error) VALUES (?,?,?,?,?)').run(id, at, ok, tokens, error);
       try {
         const r = await this.call({ ...m, base_url: p.base_url, api_key }, req);
-        log(1);
+        log(1, r.inputTokens + r.outputTokens, null);
+        this.failures.delete(id);
         return { ...r, model: id, listUsd: (r.inputTokens * m.usd_in + r.outputTokens * m.usd_out) / 1e6 };
       } catch (e) {
-        log(0);
-        const cool = e instanceof ProviderBusy ? (e.waitMs ?? MINUTE) : MINUTE;
+        const why = e instanceof Error ? e.message : String(e);
+        log(0, 0, why.slice(0, 500));
+        // Unless the provider says how long, wait twice as long after each failure in a row: a hanging provider costs a full timeout every try.
+        const row = this.failures.get(id) ?? 0;
+        this.failures.set(id, row + 1);
+        const cool = (e instanceof ProviderBusy ? e.waitMs : null) ?? Math.min(MINUTE * 2 ** row, 15 * MINUTE);
         this.coolUntil.set(id, this.now() + cool);
         soonest = Math.min(soonest, cool);
-        problems.push(`${id}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200));
+        problems.push(`${id}: ${why}`.slice(0, 200));
       }
     }
     if (soonest === Infinity) throw new Deferred(MINUTE, `no API key set for any ${role} model`);

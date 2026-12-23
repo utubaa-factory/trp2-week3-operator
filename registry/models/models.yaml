@@ -9,8 +9,8 @@ providers:
 models:
   gemini-pro: { provider: gemini, model: gemini-4-hydrogen, rpm: 5, rpd: 100, usd_in: 1.5, usd_out: 7.5 }
   gemini-flash: { provider: gemini, model: gemini-3.8-flash, rpm: 8, rpd: 200, usd_in: 0.75, usd_out: 3.75 }
-  groq-oss: { provider: groq, model: openai/gpt-oss-120b, rpm: 10, rpd: 100, usd_in: 0.09, usd_out: 0.36 }
-  groq-qwen: { provider: groq, model: qwen/qwen3.8-27b, rpm: 10, rpd: 100, usd_in: 0.06, usd_out: 1.96 }
+  groq-oss: { provider: groq, model: openai/gpt-oss-120b, rpm: 10, rpd: 100, tpm: 8000, usd_in: 0.09, usd_out: 0.36 }
+  groq-qwen: { provider: groq, model: qwen/qwen3.8-27b, rpm: 10, rpd: 100, tpm: 8000, usd_in: 0.06, usd_out: 1.96 }
   or-glm: { provider: openrouter, model: "z-ai/glm-5.3:free", rpm: 10, rpd: 50, usd_in: 0.0774, usd_out: 1.554 }
   or-nemotron: { provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free", rpm: 10, rpd: 50, usd_in: 0.3, usd_out: 1.2 }
 roles:

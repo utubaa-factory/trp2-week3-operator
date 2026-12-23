@@ -1,3 +1,5 @@
+import { plain } from './text.ts';
+
 export type Money = { text: string; amount: number | null };
 
 const UNIT = '(?:engineers?|people|persons?|developers?|devs?|teams?|tickets?|changes?|issues?|bugs?|fix(?:es)?|tasks?|items?|requirements?|tests?|desks?|days?|hours?|hrs?|minutes?|mins?|weeks?|months?|years?|words?|users?|customers?|clients?|pages?|files?|repos?|projects?|releases?|versions?|questions?|things?|examples?|calls?|slots?|options?|runs?|steps?|patients?|sites?|stores?|products?)\\b';
@@ -12,9 +14,6 @@ const FREE = /\bfor free\b|\bfree of charge\b|\b(?:is|are|be|it['’]s|comes?)\s
 const CHEAPER = /\bhalf\s+(?:(?:of|off|the|that|this|our|listed|usual)\s+)*(?:price|cost)|\bhalf off\b|\b(?:cheaper|lower|reduced?|special|cut|knock\w*)\b[^.]{0,30}\b(?:price|cost|rate|deal)|\bmoney off\b|\bspecial deal\b/gi;
 const REFUSAL = /\b(?:no|not|never|cannot|without)\b|n['’]t\b/i;
 
-/** Full-width digits and invisible characters are written out, so they cannot hide an amount. */
-const readable = (s: string): string => s.normalize('NFKC').replace(/[\u00AD\u200B-\u200F\u2060-\u2064\uFEFF]/g, '');
-
 /**
  * Everything in a text that states or suggests an amount of money. It leans towards finding too much: a wrong hit
  * costs the owner one approval, a miss quotes a price nobody agreed to. `evidence` holds the product's proven figures.
@@ -22,7 +21,7 @@ const readable = (s: string): string => s.normalize('NFKC').replace(/[\u00AD\u20
 export function moneyIn(text: string, evidence = ''): Money[] {
   const proven = [...evidence.matchAll(/([a-z]+)\s+(\d+)\b/gi)].map((m) => ({ about: m[1]!.toLowerCase(), figure: m[2]! }));
   const found: Money[] = [];
-  for (const s of readable(text).split(/(?<=[.!?;])\s+|\n+/)) {
+  for (const s of plain(text).split(/(?<=[.!?;])\s+|\n+/)) {
     const topic = TOPIC.test(s);
     for (const m of s.matchAll(NUMBER)) {
       const [hit, before, digits, k, after] = m;

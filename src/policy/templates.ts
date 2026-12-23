@@ -3,6 +3,7 @@ import type { Registry } from '../registry/registry.ts';
 import type { Template } from '../registry/schemas.ts';
 import type { Db } from '../store/db.ts';
 import type { Action } from './gate.ts';
+import { plain } from './text.ts';
 
 export type Person = { name: string; company: string | null };
 export type ListedTemplate = Template & { state: 'approved' | 'waiting' | 'declined' };
@@ -19,6 +20,21 @@ export function fill(text: string, p: Person): string | null {
     return v ?? '';
   });
   return missing ? null : out;
+}
+
+/** What ties a wording to one person: their name, their company, or a number we only know from them. Null when it fits anyone. */
+export function personal(text: string, p: Person & { known: string[] }, offer: string): string | null {
+  const t = plain(text);
+  const has = (w: string, after = '') => new RegExp(`(?<![\\p{L}\\d])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])${after}`, 'u').test(t);
+  // A first name can also be a word ("Will"), so on its own it counts only where a name is used to address someone.
+  const names = p.name.split(/\s+/).filter((w) => w.length > 1);
+  if (has(p.name) || names.some((n) => has(n, '\\s*[,!:]') || new RegExp(`\\b(?:Hi|Hello|Dear|Hey) ${n}\\b`).test(t))) return 'their name; write {{name}}';
+  const company = p.company?.split(/[\s-]+/)[0] ?? '';
+  if (p.company && (has(p.company) || (company.length > 3 && has(company)))) return 'their company; write {{company}}';
+  const numbers = (s: string): string[] => plain(s).match(/\d[\d,.]*\d/g) ?? [];
+  const theirs = numbers(p.known.join('\n')).filter((n) => !numbers(offer).includes(n));
+  const n = numbers(t).find((x) => theirs.includes(x));
+  return n ? `"${n}", which is only true of them` : null;
 }
 
 /** Wordings for people who have not written to us. Approved ones live in the registry; the rest are requests in the outbox. */

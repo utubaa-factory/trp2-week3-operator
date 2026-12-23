@@ -1,0 +1,19 @@
+# On the server, from /srv/operator-console:  docker compose -f app/deploy/compose.yaml up -d --build
+# Listens on localhost only; nginx (operator.utubaasystems.com) forwards to it.
+name: operator-console
+services:
+  console:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    image: operator-console:latest
+    ports: ["127.0.0.1:8140:8140"]
+    volumes: ["console-data:/data"]
+    init: true
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 200
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+volumes:
+  console-data:

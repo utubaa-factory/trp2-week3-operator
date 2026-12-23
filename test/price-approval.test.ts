@@ -137,7 +137,7 @@ describe('the database', () => {
     try {
       const path = join(dir, 'v1.sqlite');
       const v1 = new DatabaseSync(path);
-      v1.exec(`CREATE TABLE session (id TEXT PRIMARY KEY) STRICT; CREATE TABLE event (seq INTEGER PRIMARY KEY, session_id TEXT, state TEXT) STRICT; CREATE TABLE memory (seq INTEGER PRIMARY KEY) STRICT; INSERT INTO session VALUES ('s');
+      v1.exec(`CREATE TABLE session (id TEXT PRIMARY KEY) STRICT; CREATE TABLE event (seq INTEGER PRIMARY KEY, session_id TEXT, state TEXT) STRICT; CREATE TABLE memory (seq INTEGER PRIMARY KEY) STRICT; CREATE TABLE model_call (model TEXT NOT NULL, at_ms INTEGER NOT NULL, ok INTEGER NOT NULL) STRICT; INSERT INTO session VALUES ('s');
         CREATE TABLE outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES session(id), idem_key TEXT NOT NULL, kind TEXT NOT NULL, action TEXT NOT NULL, action_hash TEXT NOT NULL,
           state TEXT NOT NULL, tier TEXT NOT NULL, reasons TEXT NOT NULL, policy_hash TEXT NOT NULL, approved_action_hash TEXT, approved_policy_hash TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
           contact_hash TEXT, source_event INTEGER, result TEXT, error TEXT, UNIQUE (session_id, idem_key)) STRICT;
