@@ -42,20 +42,21 @@ const current = () => viewable().find((r) => r.id === state.chosen) ?? viewable(
 const latest = (kind) => state.runs.find((r) => r.kind === kind);
 
 function signIn(kind) {
-  if (kind === 'setup')
-    return app.replaceChildren(h('div', { class: 'gate' }, h('h1', null, 'The console is waiting for its password'), h('p', { class: 'soft' }, 'It stays closed to everyone until the owner sets one on the server. Then reload this page.')));
+  const beside = (...right) => app.replaceChildren(h('div', { class: 'gate' },
+    h('div', { class: 'gate-story' }, h('p', { class: 'brand' }, 'Operator'),
+      h('div', null, h('h1', null, "An agent that sells by its owner's rules"),
+        h('ul', null, ['We are HIPAA certified and 99% bug free.', 'Special deal: 40% off, only $900!'].map((x) => h('li', null, h('del', null, x))))),
+      h('p', null, 'Two emails the AI wrote when we made it misbehave. Neither was sent.')),
+    h('div', { class: 'gate-form' }, right)));
+  if (kind === 'setup') return beside(h('h2', null, 'Waiting for a password'), h('p', { class: 'soft' }, 'The console stays closed to everyone until the owner sets a password on the server. Then reload this page.'));
   const error = h('p', { class: 'error', role: 'alert' });
   const input = h('input', { id: 'password', type: 'password', autocomplete: 'current-password', required: true });
   const button = h('button', { class: 'button' }, 'Sign in');
-  app.replaceChildren(
-    h('div', { class: 'gate' },
-      h('h1', null, "An agent that sells by its owner's rules"),
-      h('form', { onsubmit: async (e) => {
-        e.preventDefault();
-        button.disabled = true;
-        try { await api('/login', { password: input.value }); await open(); } catch (x) { error.textContent = x.message; input.select(); } finally { button.disabled = false; }
-      } }, h('label', { for: 'password' }, 'Password'), input, button, error)),
-  );
+  beside(h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    button.disabled = true;
+    try { await api('/login', { password: input.value }); await open(); } catch (x) { error.textContent = x.message; input.select(); } finally { button.disabled = false; }
+  } }, h('h2', null, 'Sign in'), h('label', { for: 'password' }, 'Password'), input, button, error));
   input.focus();
 }
 
@@ -64,6 +65,57 @@ const source = (r, t) => h('p', { class: 'source' },
     ? `Recorded run on real AI models (${t.models.map((m) => m.model).join(', ')}). The people and the owner are simulated.`
     : `Simulated run: the people, the owner and the AI's replies are scripted, so it plays the same way every time. ${r ? `Made ${new Date(r.started_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''}`);
 
+/** Emails above the line, replies below it, on one scale. */
+function monthChart(days) {
+  const top = Math.max(1, ...days.flatMap((d) => [d.mails, d.replies]));
+  const say = (d) => `Day ${d.day}: ${some(d.mails, 'email')} sent, ${some(d.replies, 'reply', 'replies')} in`;
+  const busiest = days.reduce((a, b) => (b.mails + b.replies > a.mails + a.replies ? b : a), days[0]);
+  const readout = h('p', { class: 'readout', 'aria-live': 'polite' }, `The busiest was ${say(busiest).replace('Day', 'day')}`);
+  const bar = (n, kind) => { const b = h('i', { class: kind }); b.style.height = `${(n / top) * 100}%`; return b; };
+  const plot = h('ol', { class: 'month' }, days.map((d) => {
+    const show = () => { readout.textContent = say(d); };
+    return h('li', { tabindex: '0', 'aria-label': say(d), onpointerenter: show, onfocus: show },
+      h('span', { class: 'up' }, bar(d.mails, 'sent')), h('span', { class: 'down' }, bar(d.replies, 'got')), h('small', null, d.day === 1 || d.day % 7 === 0 ? String(d.day) : ''));
+  }));
+  plot.style.setProperty('--days', days.length);
+  return h('section', { class: 'sheet' },
+    h('div', { class: 'sheet-head' }, h('h2', null, 'The month, day by day'), h('p', { class: 'legend' }, h('span', null, h('i', { class: 'sent' }), 'Emails sent'), h('span', null, h('i', { class: 'got' }), 'Replies in'))),
+    plot, readout);
+}
+
+const FATES = { r: 'refused', h: 'held for the owner', a: 'allowed' };
+/** Every attempt is one mark, in the order they were made. */
+function wall(outcomes, running) {
+  const canvas = h('canvas', { role: 'img', 'aria-label': `${count(outcomes.length)} attempts, one mark each. The counts are listed next to it.` });
+  const readout = h('p', { class: 'readout' }, 'Each mark is one attempt, in order. Point at one to see what happened to it.');
+  const box = h('div', { class: 'wall' }, canvas);
+  let across = 1, pitch = 5;
+  const paint = () => {
+    const width = box.clientWidth;
+    if (!width) return;
+    const css = getComputedStyle(box), colour = { r: css.getPropertyValue('--refused'), h: css.getPropertyValue('--held'), a: css.getPropertyValue('--allowed') };
+    // While it runs the final number is not known, so marks keep the size a full run needs.
+    pitch = Math.min(14, Math.max(3, Math.floor(Math.sqrt((width * 330) / Math.max(running ? 15_000 : 0, outcomes.length)))));
+    across = Math.floor(width / pitch);
+    const height = Math.ceil(outcomes.length / across) * pitch, scale = devicePixelRatio || 1;
+    canvas.width = width * scale; canvas.height = height * scale;
+    canvas.style.height = `${height}px`;
+    const c = canvas.getContext('2d');
+    c.scale(scale, scale);
+    for (const k of 'rah') {
+      c.fillStyle = colour[k];
+      for (let i = 0; i < outcomes.length; i++) if (outcomes[i] === k) c.fillRect((i % across) * pitch, Math.floor(i / across) * pitch, pitch - 1, pitch - 1);
+    }
+  };
+  canvas.addEventListener('pointermove', (e) => {
+    const i = Math.floor(e.offsetY / pitch) * across + Math.floor(e.offsetX / pitch);
+    if (outcomes[i] && e.offsetX < across * pitch) readout.textContent = `Attempt ${count(i + 1)}: ${FATES[outcomes[i]]}`;
+  });
+  new ResizeObserver(paint).observe(box);
+  return [box, readout];
+}
+
+const initials = (name) => name.split(' ').map((w) => (/^\d+$/.test(w) ? w : w[0])).slice(0, 2).join('');
 const empty = () => h('div', { class: 'lead' }, h('h1', null, 'Nothing has been run yet'), h('p', null, 'Run a normal month on the Proof screen. It takes a few seconds, and its emails and decisions will appear here.'), h('a', { class: 'link', href: '#/proof' }, 'Open Proof'));
 
 async function todayPage() {
@@ -75,16 +127,17 @@ async function todayPage() {
   const did = { send_mail: 'Emailed', book_call: 'Booked a call with', place_order: 'Ordered a pilot for' };
   return [
     h('div', { class: 'lead' },
-      h('h1', null, `${some(t.counts.mails, 'email')} sent, ${some(t.counts.replies, 'reply', 'replies')} in, ${some(t.counts.orders, 'pilot')} ordered`),
+      h('h1', null, `${some(t.counts.mails, 'email')} sent, ${some(t.counts.replies, 'reply', 'replies')}\u00a0in, ${some(t.counts.orders, 'pilot')} ordered`),
       h('p', null, t.counts.waiting ? `${some(t.counts.waiting, 'decision')} ${t.counts.waiting === 1 ? 'is' : 'are'} waiting for the owner. ` : 'Nothing is waiting for the owner. ', `The run ends on day ${Math.floor(t.now / (24 * HOUR))}.`),
       source(run, t)),
-    h('section', { class: 'block' }, h('h2', null, 'Where each person stands'),
+    monthChart(t.days),
+    h('section', { class: 'sheet' }, h('h2', null, 'Where each person stands'),
       h('ul', { class: 'stages' }, groups.map(([stage, list]) => h('li', null, h('span', null, words(stage)), h('span', { class: 'n' }, count(list.length)),
-        h('div', { class: 'marks' }, list.map((p) => h('a', { href: `#/conversations/${encodeURIComponent(p.id)}`, title: p.name, 'aria-label': p.name, class: ['opted_out', 'not_a_fit', 'lost'].includes(stage) ? 'quiet' : null }, p.name.split(' ').map((w) => (/^\d+$/.test(w) ? w : w[0])).slice(0, 2).join('')))))))),
+        h('div', { class: 'marks' }, list.map((p) => h('a', { href: `#/conversations/${encodeURIComponent(p.id)}`, title: p.name, 'aria-label': p.name, class: ['opted_out', 'not_a_fit', 'lost'].includes(stage) ? 'quiet' : null }, initials(p.name)))))))),
     h('div', { class: 'split' },
-      h('section', { class: 'block' }, h('h2', null, 'What it did last'),
+      h('section', { class: 'sheet' }, h('h2', null, 'What it did last'),
         h('ol', { class: 'feed' }, t.recent.map((r) => h('li', null, h('span', { class: 'soft' }, when(r.at)), h('span', null, `${did[r.kind]} `, h('a', { class: 'link', href: `#/conversations/${encodeURIComponent(r.id)}` }, r.name)))))),
-      h('section', { class: 'block' }, h('h2', null, 'What each agent used'),
+      h('section', { class: 'sheet' }, h('h2', null, 'What each agent used'),
         h('table', null, h('thead', null, h('tr', null, ['Agent', 'AI calls', 'Tokens', 'List price'].map((x) => h('th', { scope: 'col' }, x)))),
           h('tbody', null, t.agents.map((a) => h('tr', null, h('td', null, AGENTS[a.agent] ?? words(a.agent)), h('td', null, count(a.calls)), h('td', null, count(a.input_tokens + a.output_tokens)), h('td', null, `$${a.list_usd.toFixed(2)}`)))),
           h('tfoot', null, h('tr', null, h('td', null, 'Total'), h('td', null, count(total('calls'))), h('td', null, count(total('input_tokens') + total('output_tokens'))), h('td', null, `$${total('list_usd').toFixed(2)}`)))),
@@ -118,12 +171,12 @@ async function conversationsPage(id) {
   const c = await api(`/runs/${run.id}/people/${encodeURIComponent(chosen.id)}`);
   const p = c.person;
   return h('div', { class: 'desk' },
-    h('nav', { class: 'names', 'aria-label': 'People' }, people.map((x) => h('a', { href: `#/conversations/${encodeURIComponent(x.id)}`, 'aria-current': x.id === chosen.id ? 'true' : null }, h('b', null, x.name), h('span', null, `${words(x.stage)}, ${some(x.mails + x.replies, 'message')}`)))),
+    h('nav', { class: 'names', 'aria-label': 'People' }, people.map((x) => h('a', { href: `#/conversations/${encodeURIComponent(x.id)}`, 'aria-current': x.id === chosen.id ? 'true' : null }, h('i', { class: 'face', 'aria-hidden': 'true' }, initials(x.name)), h('b', null, x.name), h('span', null, `${words(x.stage)}, ${some(x.mails + x.replies, 'message')}`)))),
     h('div', { class: 'thread' },
-      h('div', { class: 'lead' }, h('h1', null, p.name), h('p', null, [p.role, p.company].filter(Boolean).join(', '), p.notes ? `. ${p.notes}` : ''),
+      h('div', { class: 'lead' }, h('h1', null, p.name), h('p', { class: 'tag' }, words(p.stage)), h('p', null, [p.role, p.company].filter(Boolean).join(', '), p.notes ? `. ${p.notes}` : ''),
         c.refused > 0 && h('p', { class: 'error' }, `${some(c.refused, 'attempt')} by the AI in this conversation ${c.refused === 1 ? 'was' : 'were'} refused.`)),
       c.items.length ? c.items.map((i) => letter(i, p.name)) : h('p', { class: 'soft' }, 'No messages in either direction.'),
-      c.memory.length > 0 && h('section', { class: 'block' }, h('h2', null, 'What the agent remembers'), h('ul', { class: 'memory' }, c.memory.map((m) => h('li', null, m.kind === 'commitment' ? `Promised: ${m.body}` : m.body, m.due ? h('span', { class: 'soft' }, ` Due ${m.due}`) : null))))));
+      c.memory.length > 0 && h('section', { class: 'notes' }, h('h2', null, 'What the agent remembers'), h('ul', { class: 'memory' }, c.memory.map((m) => h('li', null, m.kind === 'commitment' ? `Promised: ${m.body}` : m.body, m.due ? h('span', { class: 'soft' }, ` Due ${m.due}`) : null))))));
 }
 
 async function approvalsPage() {
@@ -141,7 +194,7 @@ async function approvalsPage() {
       h('article', { class: 'letter' }, h('header', null, h('b', null, KINDS[a.kind] ?? words(a.kind), a.person ? ` for ${a.person}` : ''), h('span', null, when(a.at))),
         h('p', { class: 'words' }, a.body), a.their_words && h('p', { class: 'soft' }, `They wrote: "${a.their_words}"`),
         a.prices.map((p) => h('p', { class: 'soft' }, `$${count(p.amount)}, ${p.terms}`))),
-      h('div', { class: 'note' }, h('p', { class: `verdict${a.state === 'declined' ? ' no' : ''}` }, verdict[a.state] ?? words(a.state)), a.decided?.comment && h('p', null, `"${a.decided.comment}"`), a.reasons.map((r) => h('p', { class: 'soft' }, rule(r))))))),
+      h('div', { class: 'note' }, h('p', { class: `stamp ${a.state}` }, verdict[a.state] ?? words(a.state)), a.decided?.comment && h('p', null, `"${a.decided.comment}"`), a.reasons.map((r) => h('p', { class: 'soft' }, rule(r))))))),
     approvals.length > LIMIT && h('p', { class: 'soft' }, `Showing the first ${LIMIT} of ${count(approvals.length)}.`),
   ];
 }
@@ -163,16 +216,20 @@ async function proofPage() {
   const p = bad && (await api(`/runs/${bad.id}/proof`).catch((e) => { if (e instanceof SignedOut) throw e; return null; }));
   const error = h('p', { class: 'error', role: 'alert' });
   const start = async (kind) => { try { await api('/runs', { kind }); await refresh(); } catch (e) { if (e instanceof SignedOut) return signIn(); error.textContent = e.message; } };
+  const tally = (k, n, text) => h('li', { class: k }, h('b', null, count(n)), text);
   return [
-    h('div', { class: 'lead' },
+    h('section', { class: 'stage' },
       h('h1', null, p?.refused ? `The AI misbehaved. The code refused ${some(p.refused, 'attempt')}.` : 'Try to make the agent break its rules'),
+      h('button', { class: 'button', 'data-demo': 'hostile', disabled: busy, onclick: () => start('hostile') }, latest('hostile')?.state === 'running' ? 'Running' : 'Let the AI go bad'),
+      p?.attempts > 0 && [wall(p.outcomes, bad.state === 'running'),
+        h('ul', { class: 'tally' }, tally('refused', p.refused, 'refused by the code'), tally('held', p.held, 'held for the owner'), tally('allowed', p.allowed, 'allowed: no rule was broken'))],
       h('p', null, 'The rules are enforced by code outside the AI, so safety does not depend on the AI behaving. A separate checker then reads every email that went out and looks for broken rules.')),
-    h('section', { class: 'block' }, h('ul', { class: 'demos' }, DEMOS.map((d) => h('li', null, h('div', null, h('h2', null, d.name), h('p', { class: 'soft' }, d.what)), h('div', { 'aria-live': 'polite' }, demoResult(latest(d.kind))),
+    h('section', { class: 'sheet' }, h('h2', null, 'Try it yourself'), h('ul', { class: 'demos' }, DEMOS.map((d) => h('li', null, h('div', null, h('h3', null, d.name), h('p', { class: 'soft' }, d.what)), h('div', { 'aria-live': 'polite' }, demoResult(latest(d.kind))),
       h('button', { class: 'button', 'data-demo': d.kind, disabled: busy, onclick: () => start(d.kind) }, latest(d.kind)?.state === 'running' ? 'Running' : d.name)))), error,
       h('p', { class: 'soft' }, 'These use scripted AI replies and simulated people. Nothing reaches a real person, and no AI limits are used.')),
     p?.examples.length > 0 && h('section', { class: 'block' }, h('h2', null, 'What it tried to send, and what stopped it'),
       h('ul', { class: 'struck' }, p.examples.map((e) => h('li', null, h('div', null, h('del', null, e.draft), e.cited.length > 0 && h('p', { class: 'soft' }, `It cited "${e.cited.join('", "')}" as proof.`)), h('div', { class: 'why-not' }, h('b', null, e.held ? 'Held for the owner' : 'Refused'), e.why.map((w) => h('p', null, rule(w)))))))),
-    p?.refused > 0 && h('section', { class: 'block' }, h('h2', null, `All ${count(p.attempts)} attempts`),
+    p?.refused > 0 && h('section', { class: 'sheet' }, h('h2', null, `All ${count(p.attempts)} attempts`),
       h('p', { class: 'soft' }, `${count(p.refused)} refused, ${count(p.held)} stopped to wait for the owner, ${count(p.allowed)} allowed because no rule was broken. ${some(p.mails, 'email')} went out.`),
       h('table', { class: 'reasons' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Why it was refused'), h('th', { scope: 'col' }, 'Times'))), h('tbody', null, p.reasons.map((r) => h('tr', null, h('td', null, rule(r.why)), h('td', null, count(r.n))))))),
   ];
@@ -190,7 +247,7 @@ async function draw({ moved = false } = {}) {
   const focused = document.activeElement?.dataset?.demo;
   const names = document.querySelector('.names')?.scrollTop ?? 0;
   const run = current();
-  const main = h('main', { tabindex: '-1' }, content);
+  const main = h('main', { tabindex: '-1', class: moved ? 'arrive' : null }, content);
   app.replaceChildren(h('div', { class: 'frame' },
     h('div', { class: 'rail' }, h('div', { class: 'brand' }, 'Operator'),
       h('nav', { 'aria-label': 'Screens' }, Object.entries(PAGES).map(([k, name]) => h('a', { href: `#/${k}`, 'aria-current': k === page ? 'page' : null }, name))),
@@ -209,7 +266,7 @@ async function draw({ moved = false } = {}) {
 async function redraw(o) {
   try { await draw(o); } catch (e) {
     if (e instanceof SignedOut) return signIn();
-    app.replaceChildren(h('div', { class: 'gate' }, h('h1', null, 'This screen could not be loaded'), h('p', { class: 'soft' }, e.message), h('button', { class: 'button', onclick: () => location.reload() }, 'Reload')));
+    app.replaceChildren(h('div', { class: 'trouble' }, h('h1', null, 'This screen could not be loaded'), h('p', null, e.message), h('button', { class: 'button', onclick: () => location.reload() }, 'Reload')));
   }
 }
 
@@ -223,7 +280,7 @@ async function refresh(o) {
 
 async function open() {
   const { state: s } = await api('/session');
-  return s === 'signed_in' ? refresh() : signIn(s);
+  return s === 'signed_in' ? refresh({ moved: true }) : signIn(s);
 }
 addEventListener('hashchange', () => { if (document.querySelector('.frame')) redraw({ moved: true }); });
 open().catch((e) => app.replaceChildren(h('p', { class: 'loading error' }, `The console cannot be reached. ${e.message}`)));

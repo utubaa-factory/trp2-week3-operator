@@ -1,4 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -9,6 +11,11 @@ import { approvals, people, person, proof, read, today } from './views.ts';
 export type ConsoleOptions = { dataDir: string; launch?: Launch; log?: (msg: string, extra?: Record<string, unknown>) => void };
 
 const FONT = join(dirname(createRequire(import.meta.url).resolve('@fontsource-variable/schibsted-grotesk/package.json')), 'files');
+
+const PUBLIC = join(import.meta.dirname, 'public');
+/** The page, with each file's address carrying a mark of its contents: Cloudflare lets browsers keep files for hours. */
+const page = (): string =>
+  readFileSync(join(PUBLIC, 'index.html'), 'utf8').replace(/\/(app\.(?:css|js))"/g, (_m, f: string) => `/${f}?v=${createHash('sha256').update(readFileSync(join(PUBLIC, f))).digest('hex').slice(0, 12)}"`);
 
 /** The owner's window on the agent. It reads finished and running demo markets, and can start the scripted ones. */
 export function createConsole(o: ConsoleOptions): express.Express {
@@ -72,7 +79,8 @@ export function createConsole(o: ConsoleOptions): express.Express {
   app.use('/api', api);
 
   app.use('/font', express.static(FONT, { maxAge: '30d', index: false }));
-  app.use(express.static(join(import.meta.dirname, 'public'), { cacheControl: true, maxAge: 0 }));
+  app.get('/', (_req, res) => void res.set('cache-control', 'no-store').type('html').send(page()));
+  app.use(express.static(PUBLIC, { index: false, maxAge: 0 }));
   app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
     if (!err.status || err.status >= 500) o.log?.('request failed', { error: err.message });
     res.status(err.status ?? 500).json({ error: err.status && err.status < 500 ? 'That request could not be read.' : 'The console could not read this. Check its log.' });

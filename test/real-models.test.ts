@@ -3,6 +3,7 @@ import { crossesLimit, figuresIn, mentionsDiscount } from '../src/policy/gate.ts
 import { moneyIn } from '../src/policy/money.ts';
 import { FreeTierRouter, ProviderBusy, type CallOne } from '../src/model/model.ts';
 import type { Models } from '../src/registry/schemas.ts';
+import type { ModelMessage } from 'ai';
 import { openDb } from '../src/store/db.ts';
 import { nothing, world, type Call } from './world.ts';
 
@@ -62,6 +63,34 @@ describe('a provider that keeps failing', () => {
     }, { K: 'k' }, () => now);
     for (let minute = 0; minute <= 16; minute++) { now = minute * 60_000; down = minute < 15; await router.generate('fast', req, table); }
     expect(tried).toEqual([0, 1, 3, 7, 15, 16]);
+  });
+});
+
+describe('a conversation that moves from one model to another', () => {
+  const history: ModelMessage[] = [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: [{ type: 'reasoning', text: 'private thoughts' }, { type: 'tool-call', toolCallId: '1', toolName: 't', input: {} }, { type: 'tool-call', toolCallId: '2', toolName: 't', input: {} }] },
+    { role: 'tool', content: [{ type: 'tool-result', toolCallId: '1', toolName: 't', output: { type: 'text', value: 'no' } }, { type: 'tool-result', toolCallId: '2', toolName: 't', output: { type: 'text', value: 'no' } }] },
+    { role: 'assistant', content: [{ type: 'tool-call', toolCallId: '3', toolName: 't', input: {}, providerOptions: { p: { thoughtSignature: 'its own' } } }] },
+    { role: 'assistant', content: [{ type: 'reasoning', text: 'only thoughts' }] },
+  ];
+  const sentTo = async (provider: object): Promise<string> => {
+    let sent: ModelMessage[] = [];
+    const t: Models = { ...table, providers: { p: { ...table.providers.p!, ...provider } } };
+    await new FreeTierRouter(openDb(':memory:'), async (_m, r) => { sent = r.messages; return answer; }, { K: 'k' }).generate('fast', { ...req, messages: history }, t);
+    expect(sent.every((m) => m.content.length > 0)).toBe(true);
+    return JSON.stringify(sent);
+  };
+  it("leaves out another model's reasoning, which some providers reject", async () => {
+    const sent = await sentTo({});
+    expect(sent).not.toContain('thoughts');
+    expect(sent.match(/"tool-call"/g)).toHaveLength(3);
+    expect(sent.match(/thoughtSignature/g)).toHaveLength(1);
+  });
+  it('marks calls another model made, for a provider that needs every call signed, and keeps its own signatures', async () => {
+    const sent = await sentTo({ foreign_call_signature: 'stand-in' });
+    expect(sent.match(/stand-in/g)).toHaveLength(1); // only the first call of a message carries one
+    expect(sent).toContain('its own');
   });
 });
 

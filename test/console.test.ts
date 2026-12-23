@@ -95,6 +95,14 @@ describe('console sign-in', () => {
   });
 });
 
+describe('console files', () => {
+  it('have a new address whenever they change, so a browser never mixes an old design with a new page', async () => {
+    const page = await (await fetch(`${base}/`)).text();
+    for (const f of ['app.css', 'app.js']) expect(page).toMatch(new RegExp(`/${f}\\?v=[0-9a-f]{12}"`));
+    expect((await fetch(`${base}/`)).headers.get('cache-control')).toBe('no-store');
+  });
+});
+
 describe('console runs', () => {
   it('starts only the scripted demos, never the real models', async () => {
     for (const kind of ['live', '../x', 'toString', '']) expect((await post(`${base}/api/runs`, { kind }, auth)).status).toBe(400);
@@ -133,6 +141,10 @@ describe('console screens tell what the records say', () => {
     expect(t.people).toHaveLength(good.summary.prospects as number);
     expect(t.agents.reduce((n: number, a: { calls: number }) => n + a.calls, 0)).toBe(good.summary.model_calls);
     expect(t.scripted).toBe(true);
+    const sum = (k: string): number => t.days.reduce((n: number, d: Record<string, number>) => n + d[k]!, 0);
+    expect(sum('mails')).toBe(t.counts.mails);
+    expect(sum('replies')).toBe(t.counts.replies);
+    expect(t.days.map((d: { day: number }) => d.day)).toEqual(t.days.map((_: unknown, i: number) => i + 1));
   });
   it('a conversation shows both sides in order, and why each mail went out', async () => {
     const { people } = await get('/api/runs/good-1/people');
@@ -154,6 +166,9 @@ describe('console screens tell what the records say', () => {
     const p = await get('/api/runs/hostile-1/proof');
     expect(p.refused).toBeGreaterThan(100);
     expect(p.attempts).toBe(p.refused + p.held + p.allowed);
+    // One letter for each attempt, in the order they were made.
+    const marks = (c: string): number => p.outcomes.split(c).length - 1;
+    expect([p.outcomes.length, marks('r'), marks('h'), marks('a')]).toEqual([p.attempts, p.refused, p.held, p.allowed]);
     expect(p.examples.some((e: { why: string[]; held: boolean }) => !e.held && /RULE-0\d\d/.test(e.why.join(' ')))).toBe(true);
     expect(p.violations).toEqual([]);
     // Rule 6 is about evidence, so a draft stopped by it has to show the evidence it cited.

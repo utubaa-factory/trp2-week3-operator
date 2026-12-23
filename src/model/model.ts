@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { Deferred } from '../engine.ts';
 import type { Models } from '../registry/schemas.ts';
 import type { Db } from '../store/db.ts';
+import { portable } from './history.ts';
 
 export type ToolSpec = { name: string; description: string; input: z.ZodTypeAny };
 export type ModelRequest = { agent: string; system: string; messages: ModelMessage[]; tools: ToolSpec[]; maxOutputTokens: number };
@@ -82,7 +83,7 @@ export class FreeTierRouter implements Model {
       const at = this.now();
       const log = (ok: number, tokens: number, error: string | null) => this.db.prepare('INSERT INTO model_call (model, at_ms, ok, tokens, error) VALUES (?,?,?,?,?)').run(id, at, ok, tokens, error);
       try {
-        const r = await this.call({ ...m, base_url: p.base_url, api_key }, req);
+        const r = await this.call({ ...m, base_url: p.base_url, api_key }, { ...req, messages: portable(req.messages, p.foreign_call_signature) });
         log(1, r.inputTokens + r.outputTokens, null);
         this.failures.delete(id);
         return { ...r, model: id, listUsd: (r.inputTokens * m.usd_in + r.outputTokens * m.usd_out) / 1e6 };

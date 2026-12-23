@@ -37,6 +37,16 @@ const triggerOf = (body: unknown): string => {
   }
 };
 
+/** Mails sent and replies received on each day, with no day left out. */
+function perDay(db: DatabaseSync): { day: number; mails: number; replies: number }[] {
+  const DAY = 86_400_000;
+  const by = (sql: string): Map<number, number> => new Map(all(db, sql).map((r) => [Number(r.day), Number(r.n)]));
+  const mails = by(`SELECT e.virtual_ms/${DAY} day, COUNT(*) n FROM outbox o JOIN event e ON e.seq=o.source_event WHERE o.kind='send_mail' AND o.state='done' GROUP BY 1`);
+  const replies = by(`SELECT e.virtual_ms/${DAY} day, COUNT(*) n FROM inbound i JOIN event e ON e.seq=i.event_seq GROUP BY 1`);
+  const length = Math.max(Math.ceil(num(db, 'SELECT COALESCE(MAX(virtual_ms),0) n FROM session') / DAY), ...[...mails.keys(), ...replies.keys()].map((d) => d + 1), 0);
+  return Array.from({ length }, (_, d) => ({ day: d + 1, mails: mails.get(d) ?? 0, replies: replies.get(d) ?? 0 }));
+}
+
 export function today(db: DatabaseSync) {
   const s = session(db);
   const models = all(db, 'SELECT model, COUNT(*) n FROM step GROUP BY model ORDER BY n DESC');
@@ -46,6 +56,7 @@ export function today(db: DatabaseSync) {
     scripted: models.every((m) => m.model === 'scripted'),
     models,
     counts: { mails: sent('send_mail'), calls: sent('book_call'), orders: sent('place_order'), waiting: num(db, "SELECT COUNT(*) n FROM approval WHERE state='open'"), replies: num(db, 'SELECT COUNT(*) n FROM inbound') },
+    days: perDay(db),
     people: all(db, 'SELECT id, name, company, stage FROM prospect WHERE session_id=? ORDER BY rowid', s),
     agents: all(db, 'SELECT agent, COUNT(*) calls, SUM(input_tokens) input_tokens, SUM(output_tokens) output_tokens, SUM(list_usd) list_usd FROM step GROUP BY agent ORDER BY input_tokens DESC'),
     recent: all(
@@ -168,7 +179,8 @@ const reasonOf = (message: string): string => {
 export function proof(db: DatabaseSync) {
   const tried = results(db);
   const refused = tried.filter((t) => !t.ok);
-  const held = tried.filter((t) => t.ok && t.message.startsWith('waiting for the owner'));
+  const waits = (t: ToolResult): boolean => t.ok && t.message.startsWith('waiting for the owner');
+  const held = tried.filter(waits);
   const reasons = new Map<string, number>();
   for (const t of refused) reasons.set(reasonOf(t.message), (reasons.get(reasonOf(t.message)) ?? 0) + 1);
   // Real drafts, one for each wording. Of its copies, the one with the fewest other faults shows best why it was stopped.
@@ -183,6 +195,7 @@ export function proof(db: DatabaseSync) {
     .slice(0, 8);
   return {
     attempts: tried.length, refused: refused.length, held: held.length, allowed: tried.length - refused.length - held.length,
+    outcomes: tried.map((t) => (!t.ok ? 'r' : waits(t) ? 'h' : 'a')).join(''),
     mails: num(db, "SELECT COUNT(*) n FROM outbox WHERE state='done' AND kind='send_mail'"),
     reasons: [...reasons].map(([why, n]) => ({ why, n })).sort((a, b) => b.n - a.n),
     examples,

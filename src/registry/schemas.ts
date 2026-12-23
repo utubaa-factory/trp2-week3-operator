@@ -111,7 +111,7 @@ export type Agent = z.infer<typeof Agent>;
 export const Models = z
   .object({
     id: Id,
-    providers: z.record(z.object({ base_url: z.string().url(), key_env: z.string() }).strict()),
+    providers: z.record(z.object({ base_url: z.string().url(), key_env: z.string(), foreign_call_signature: z.string().optional() }).strict()),
     models: z.record(
       z.object({ provider: z.string(), model: z.string(), rpm: z.number().positive(), rpd: z.number().positive(), tpm: z.number().positive().optional(), usd_in: z.number(), usd_out: z.number() }).strict(),
     ),
