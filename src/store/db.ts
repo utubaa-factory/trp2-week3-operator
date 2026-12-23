@@ -2,6 +2,36 @@ import { DatabaseSync } from 'node:sqlite';
 
 export type Db = DatabaseSync;
 
+const OUTBOX = `CREATE TABLE outbox (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL REFERENCES session(id),
+  idem_key TEXT NOT NULL,
+  kind TEXT NOT NULL, action TEXT NOT NULL, action_hash TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('ready','sending','done','held','declined','blocked','uncertain','dead','stale')),
+  tier TEXT NOT NULL, reasons TEXT NOT NULL, policy_hash TEXT NOT NULL,
+  registry_version TEXT,              -- product versions in force when it was drafted
+  approved_action_hash TEXT, approved_policy_hash TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
+  contact_hash TEXT, source_event INTEGER REFERENCES event(seq), result TEXT, error TEXT,
+  UNIQUE (session_id, idem_key)
+) STRICT;
+CREATE INDEX outbox_ready ON outbox(state, seq);
+`;
+/** approval: one request to the owner about one exact draft. honored_quote: an old price the owner chose to keep for one person. */
+const APPROVALS = `CREATE TABLE approval (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES session(id), idem_key TEXT NOT NULL,
+  action TEXT NOT NULL, action_hash TEXT NOT NULL, policy_hash TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','approved','declined','void'))
+) STRICT;
+CREATE INDEX approval_action ON approval(session_id, idem_key, state);
+CREATE TABLE honored_quote (
+  session_id TEXT NOT NULL REFERENCES session(id), subject TEXT NOT NULL,
+  product_id TEXT NOT NULL, price_id TEXT NOT NULL, amount REAL NOT NULL, terms TEXT NOT NULL, approved_by TEXT NOT NULL,
+  PRIMARY KEY (session_id, subject, product_id, price_id)
+) STRICT;
+`;
+
 const SCHEMA = `
 CREATE TABLE session (
   id TEXT PRIMARY KEY,
@@ -25,20 +55,7 @@ CREATE TABLE event (
   UNIQUE (session_id, event_key)
 ) STRICT;
 CREATE INDEX event_ready ON event(state, seq);
-CREATE TABLE outbox (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id TEXT NOT NULL REFERENCES session(id),
-  idem_key TEXT NOT NULL,
-  kind TEXT NOT NULL, action TEXT NOT NULL, action_hash TEXT NOT NULL,
-  state TEXT NOT NULL CHECK (state IN ('ready','sending','done','held','declined','blocked','uncertain','dead')),
-  tier TEXT NOT NULL, reasons TEXT NOT NULL, policy_hash TEXT NOT NULL,
-  approved_action_hash TEXT, approved_policy_hash TEXT,
-  attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0,
-  contact_hash TEXT, source_event INTEGER REFERENCES event(seq), result TEXT, error TEXT,
-  UNIQUE (session_id, idem_key)
-) STRICT;
-CREATE INDEX outbox_ready ON outbox(state, seq);
-CREATE TABLE opt_out (
+${OUTBOX}${APPROVALS}CREATE TABLE opt_out (
   session_id TEXT NOT NULL REFERENCES session(id), contact_hash TEXT NOT NULL,
   source_event INTEGER REFERENCES event(seq),
   PRIMARY KEY (session_id, contact_hash)
@@ -87,8 +104,12 @@ CREATE TABLE step (
 ) STRICT;
 CREATE TABLE model_call (model TEXT NOT NULL, at_ms INTEGER NOT NULL, ok INTEGER NOT NULL) STRICT;
 CREATE INDEX model_call_at ON model_call(model, at_ms);
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 `;
+
+const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
+const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
+INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
 
 export function openDb(path: string): Db {
   const db = new DatabaseSync(path);
@@ -96,7 +117,8 @@ export function openDb(path: string): Db {
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
   if (version === 0) tx(db, () => db.exec(SCHEMA));
-  else if (version !== 1) throw new Error(`database schema version ${version} is not supported`);
+  else if (version === 1) tx(db, () => db.exec(TO_V2));
+  else if (version !== 2) throw new Error(`database schema version ${version} is not supported`);
   return db;
 }
 

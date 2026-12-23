@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NotSent, Refused } from '../src/engine.ts';
-import { fakeMail, mail, S, setup } from './helpers.ts';
+import { fakeMail, mail, openRequest, priced, S, setup } from './helpers.ts';
 
 const row = (e: ReturnType<typeof setup>['engine'], seq = 1) => e.outbox.get(seq)!;
 const price = (e: ReturnType<typeof setup>['engine'], amount: number) => {
   const p = e.registry.current(S, 'products', 0).find((x) => x.id === 'delivery-harness')!.body;
-  return { kind: 'products' as const, id: p.id, body: { ...p, prices: [{ id: 'pilot', amount, terms: 'fixed' }] } };
+  return { kind: 'products' as const, id: p.id, body: { ...p, prices: [{ id: 'pilot', amount, says: 'fixed', terms: 'fixed' }] } };
 };
 
 describe('events', () => {
@@ -118,14 +118,14 @@ describe('sending', () => {
 });
 
 describe('changes that land after drafting win', () => {
-  it('holds a draft with the old price once the price changes', async () => {
+  it('rejects a draft with the old price once the price changes', async () => {
     const m = fakeMail();
     const { engine } = setup({ services: { mail: m.service }, handler: () => async () => ({ registryChanges: [price(engine, 1800)] }) });
-    engine.outbox.enqueue(S, mail({ payload: { body: 'The pilot is $1,500.' } }), null);
+    engine.outbox.enqueue(S, priced(engine, 'The pilot is {{price:pilot}}.'), null);
     engine.events.ingest(S, 'price', {}, 50);
     await engine.drain();
     expect(m.delivered).toHaveLength(0);
-    expect(row(engine).state).toBe('held');
+    expect(row(engine).state).toBe('stale');
   });
   it('blocks a queued message when the person opts out, even written differently', async () => {
     const m = fakeMail();
@@ -159,9 +159,11 @@ describe('owner approval', () => {
     const b = engine.outbox.enqueue(S, { ...quote, subject: 'mei', to: 'mei@tallow.test' }, null);
     await engine.drain();
     expect(m.delivered).toHaveLength(0);
-    engine.outbox.decide(S, a.idem_key, true);
-    engine.outbox.decide(S, b.idem_key, false);
-    expect(engine.outbox.decide(S, b.idem_key, true)).toBe(false);
+    const [askA, askB] = [openRequest(engine, a.idem_key), openRequest(engine, b.idem_key)];
+    engine.outbox.decide(S, askA, true);
+    engine.outbox.decide(S, askB, false);
+    expect(engine.outbox.decide(S, askB, true)).toBe('old');
+    expect(engine.outbox.decide(S, a.idem_key, true)).toBe('old');
     await engine.drain();
     expect(m.delivered.map((d) => d.action.subject)).toEqual(['hana']);
   });
@@ -169,7 +171,7 @@ describe('owner approval', () => {
     const m = fakeMail();
     const { engine } = setup({ services: { mail: m.service } });
     const a = engine.outbox.enqueue(S, quote, null);
-    engine.outbox.decide(S, a.idem_key, true);
+    engine.outbox.decide(S, openRequest(engine, a.idem_key), true);
     const p = price(engine, 1800);
     engine.registry.put(S, p.kind, p.id, p.body, 0, 'owner');
     await engine.drain();

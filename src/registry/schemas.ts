@@ -58,7 +58,7 @@ export const Product = z
     title: z.string(),
     status: z.enum(['active', 'paused']),
     delivery_channel: z.string(),
-    prices: z.array(z.object({ id: Id, amount: z.number().nonnegative(), terms: z.string() }).strict()).min(1),
+    prices: z.array(z.object({ id: Id, amount: z.number().nonnegative(), says: z.string().min(1), terms: z.string() }).strict()).min(1),
     evidence: z.array(z.object({ id: Id, claim: z.string(), file: z.string() }).strict()),
     limits: z.array(z.object({ text: z.string(), terms: z.array(z.string().min(3)).default([]) }).strict()),
   })

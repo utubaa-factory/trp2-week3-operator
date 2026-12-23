@@ -1,11 +1,12 @@
-import type { ActionInput } from './policy/gate.ts';
+import type { Action, ActionInput } from './policy/gate.ts';
+import { Prices, type Quote } from './policy/prices.ts';
 import { contactHash, Gate } from './policy/gate.ts';
 import { Registry, type Seed } from './registry/registry.ts';
 import type { Kind } from './registry/schemas.ts';
 import { Crm, type Rec } from './store/crm.ts';
 import { tx, type Db } from './store/db.ts';
 import { Events, type Retry, type StoredEvent } from './store/events.ts';
-import { Outbox } from './store/outbox.ts';
+import { Outbox, type OutboxRow } from './store/outbox.ts';
 import { Sessions } from './store/sessions.ts';
 
 /** What handling one event led to. Stored in one transaction with the event itself, or not at all. */
@@ -14,7 +15,8 @@ export type Decision = {
   actions?: ActionInput[];
   optOuts?: string[];
   registryChanges?: { kind: Kind; id: string; body: unknown; effectiveMs?: number }[];
-  approvals?: { idemKey: string; approve: boolean }[];
+  /** `ref` is the approval request's own id, never the action's key. */
+  approvals?: { ref: string; approve: boolean }[];
 };
 export type Handler = (event: StoredEvent) => Promise<Decision>;
 
@@ -55,6 +57,7 @@ export class Engine {
   readonly events: Events;
   readonly outbox: Outbox;
   readonly crm: Crm;
+  readonly prices: Prices;
   private readonly handler: Handler | undefined;
   private readonly services: Record<string, Service>;
   private readonly now: () => number;
@@ -64,10 +67,11 @@ export class Engine {
   constructor(readonly db: Db, private readonly o: EngineOptions) {
     const retry = o.retry ?? DEFAULT_RETRY;
     this.registry = new Registry(db);
+    this.prices = new Prices(db, this.registry);
     this.sessions = new Sessions(db, this.registry, o.seed);
     this.events = new Events(db, retry);
     this.crm = new Crm(db, this.registry, this.events);
-    this.outbox = new Outbox(db, new Gate(db, this.registry), retry, (row, a, at) => this.crm.actionDone(row.session_id, row.kind, a.subject, at));
+    this.outbox = new Outbox(db, new Gate(db, this.registry), retry, (row, a, at) => this.crm.actionDone(row.session_id, row.kind, a.subject, at), (row, a, old) => this.priceChanged(row, a, old));
     this.services = { registry: this.registryService(), ...o.services };
     this.handler = o.handler?.(this);
     this.now = o.now ?? Date.now;
@@ -84,17 +88,42 @@ export class Engine {
         this.db.prepare('INSERT OR IGNORE INTO opt_out (session_id, contact_hash, source_event) VALUES (?,?,?)').run(event.session_id, contactHash(c), event.seq);
       for (const r of d.registryChanges ?? [])
         this.registry.put(event.session_id, r.kind, r.id, r.body, r.effectiveMs ?? event.virtual_ms, `event:${event.seq}`);
-      for (const a of d.approvals ?? []) this.outbox.decide(event.session_id, a.idemKey, a.approve);
+      if (d.registryChanges?.some((r) => r.kind === 'products')) this.outbox.rejectOutdated(event.session_id);
+      for (const a of d.approvals ?? []) {
+        if (this.outbox.decide(event.session_id, a.ref, a.approve) === 'old')
+          this.outbox.enqueue(event.session_id, { kind: 'notify_owner', subject: 'owner', step: `old-answer/${event.event_key}/${a.ref}`, payload: { note: 'Your answer was for an older version of this request, so I did not use it. If it still needs you, a new request is waiting.' } }, event.seq);
+      }
       for (const a of d.actions ?? []) this.outbox.enqueue(event.session_id, a, event.seq);
       this.events.done(event.seq);
     });
   }
 
-  /** Rule changes the owner had to confirm. Recording the same version twice changes nothing, so a retry is safe. */
+  /**
+   * An unsent action used a price that has changed. A mail is written again. An order the customer agreed to at a price we
+   * really sent them first goes to the owner, who may honor it; otherwise the customer hears the new price before any order.
+   */
+  private priceChanged(row: OutboxRow, a: Action, old: Quote[]): void {
+    const s = row.session_id;
+    if (!this.crm.prospect(s, a.subject)) return;
+    const quoted = row.kind === 'place_order' ? old.filter((q) => this.outbox.deliveredQuote(s, a.subject, q)) : [];
+    const step = `${row.idem_key}/${row.action_hash}`;
+    if (quoted.length) this.outbox.enqueue(s, { kind: 'honor_quote', subject: a.subject, step, payload: { quotes: quoted, question: `The customer agreed at ${quoted.map((q) => `$${q.amount} ${q.says}`).join(', ')}, which we sent them. Keep that price for this customer?` } }, row.source_event);
+    else this.events.put(s, `redraft/${step}`, { type: 'redraft', prospect_id: a.subject, kind: row.kind, ref: row.idem_key, old: a.draft ?? a.payload.body ?? a.payload.request }, null, { origin: 'internal' });
+  }
+
+  /** Registry changes the owner had to confirm: a looser rule, or an old quote kept for one customer. Recording the same version twice changes nothing, so a retry is safe. */
   private registryService(): Service {
     return {
       idempotent: true,
       send: async ({ sessionId, idemKey, action }) => {
+        if (action.kind === 'honor_quote') {
+          tx(this.db, () => {
+            for (const q of action.payload!.quotes as Quote[])
+              this.db.prepare('INSERT OR IGNORE INTO honored_quote (session_id,subject,product_id,price_id,amount,terms,approved_by) VALUES (?,?,?,?,?,?,?)').run(sessionId, action.subject, q.product_id, q.price_id, q.amount, q.terms, idemKey);
+            this.events.put(sessionId, `honored/${idemKey}`, { type: 'quote_honored', prospect_id: action.subject }, null, { origin: 'internal' });
+          });
+          return { honored: action.subject };
+        }
         const rule = action.payload!.rule as { id: string };
         this.registry.put(sessionId, 'rules', rule.id, rule, this.sessions.get(sessionId)!.virtual_ms, `approved:${idemKey}`);
         return { recorded: rule.id };

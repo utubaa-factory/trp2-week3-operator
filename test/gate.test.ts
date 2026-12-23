@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Action, amountsIn, Gate, mentionsDiscount, type ActionInput } from '../src/policy/gate.ts';
-import { mail, S, seed, setup } from './helpers.ts';
+import { mail, priced, S, seed, setup } from './helpers.ts';
 
 const tier = (a: ActionInput, e = setup().engine) => new Gate(e.db, e.registry).check(S, Action.parse(a), 0).tier;
 const body = (text: string) => mail({ payload: { body: text } });
@@ -15,7 +15,14 @@ describe('amounts and discounts are read from the text', () => {
 });
 
 describe('gate', () => {
-  it('lets a current price through', () => expect(tier(body('The pilot is $1,500 fixed.'))).toBe('act'));
+  it('lets a current price through', () => {
+    const { engine } = setup();
+    expect(tier(priced(engine, 'The pilot is {{price:pilot}}.'), engine)).toBe('act');
+  });
+  it('blocks a text that does not match its draft and prices', () => {
+    const { engine } = setup();
+    expect(tier(priced(engine, 'The pilot is {{price:pilot}}.', { payload: { body: 'The pilot is $900 fixed.' } }), engine)).toBe('never');
+  });
   it('holds any other amount', () => expect(tier(body('I can do $900.'))).toBe('wait_for_owner'));
   it("holds another product's price when the product is named", () =>
     expect(tier({ ...body('The pilot is $400.'), product_id: 'delivery-harness' })).toBe('wait_for_owner'));
@@ -46,12 +53,12 @@ describe('registry', () => {
   it('keeps the current version when a change is invalid', () => {
     const { engine } = setup();
     expect(() => engine.registry.put(S, 'products', 'delivery-harness', { id: 'delivery-harness', prices: 'free' }, 5, 'test')).toThrow();
-    expect(tier(body('The pilot is $1,500.'), engine)).toBe('act');
+    expect(tier(priced(engine, 'The pilot is {{price:pilot}}.'), engine)).toBe('act');
   });
   it('applies a dated change only from its time, whatever order it was recorded in', () => {
     const { engine } = setup();
     const base = engine.registry.current(S, 'products', 0).find((p) => p.id === 'delivery-harness')!.body;
-    const priced = (amount: number) => ({ ...base, prices: [{ id: 'pilot', amount, terms: 't' }] });
+    const priced = (amount: number) => ({ ...base, prices: [{ id: 'pilot', amount, says: 'fixed', terms: 't' }] });
     engine.registry.put(S, 'products', base.id, priced(1700), 200, 'later');
     engine.registry.put(S, 'products', base.id, priced(1600), 100, 'earlier');
     const at = (ms: number) => engine.registry.current(S, 'products', ms).find((p) => p.id === base.id)!.body.prices[0]!.amount;

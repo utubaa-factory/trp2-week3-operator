@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { Decision, Engine } from '../engine.ts';
 import { amountsIn, type ActionInput } from '../policy/gate.ts';
+import { moneyIn } from '../policy/money.ts';
+import { placeholdersIn, render } from '../policy/prices.ts';
 import { Rule, Tier, TIERS } from '../registry/schemas.ts';
 import type { StoredEvent } from '../store/events.ts';
 import { sha256 } from '../hash.ts';
@@ -44,7 +46,7 @@ export const TOOLBOX: Record<string, Tool> = {
     description: 'Send one mail to this prospect.',
     input: z.object({
       subject: text(150),
-      body: text(3000),
+      body: text(3000).describe('state a price only as its placeholder, for example {{price:pilot}}'),
       product_id: z.string().optional().describe('the product the mail is about'),
       claims: z.array(z.string()).default([]).describe('ids of the evidence entries the mail relies on'),
     }),
@@ -52,8 +54,15 @@ export const TOOLBOX: Record<string, Tool> = {
     run: (ctx, i) => {
       const p = person(ctx);
       if (!p.email) return refuse('no address is known for this prospect');
+      const prices = ctx.engine.prices.list(ctx.event.session_id, p.id, ctx.now, i.product_id);
+      const ids = [...new Set(placeholdersIn(i.body))];
+      const quotes = ids.flatMap((id) => prices.filter((q) => q.price_id === id));
+      if (quotes.length !== ids.length || /\{\{|\}\}/.test(i.subject + render(i.body, quotes))) return refuse(`placeholders must be one of ${prices.map((q) => `{{price:${q.price_id}}}`).join(', ')}, and only in the body`);
+      const typed = moneyIn(`${i.subject}\n${i.body}`).find((m) => prices.some((q) => q.amount === m.amount));
+      if (typed) return refuse(`write the placeholder instead of "${typed.text}"`);
+      const again = ctx.event.origin === 'internal' && ctx.event.body.type === 'redraft' ? String(ctx.event.body.ref) : undefined;
       const first = !ctx.engine.crm.wrote(ctx.event.session_id, p.id);
-      return act(ctx, { kind: 'send_mail', subject: p.id, step: first ? 'first' : ctx.event.event_key, to: p.email, product_id: i.product_id, claims: i.claims, payload: { subject: i.subject, body: i.body } });
+      return act(ctx, { kind: 'send_mail', subject: p.id, step: first ? 'first' : ctx.event.event_key, to: p.email, product_id: i.product_id, claims: i.claims, payload: { subject: i.subject, body: render(i.body, quotes) }, draft: i.body, quotes, redraft_of: again });
     },
   }),
   book_call: def({
@@ -71,8 +80,9 @@ export const TOOLBOX: Record<string, Tool> = {
     single: true,
     run: (ctx, i) => {
       const p = person(ctx);
+      const quotes = ctx.engine.prices.list(ctx.event.session_id, p.id, ctx.now, i.product_id);
       // The step has no event in it: one order per customer and product, however often this runs.
-      return act(ctx, { kind: 'place_order', subject: p.id, step: `order/${i.product_id}`, product_id: i.product_id, payload: { request: i.request, company: p.company } });
+      return act(ctx, { kind: 'place_order', subject: p.id, step: `order/${i.product_id}`, product_id: i.product_id, quotes, payload: { request: i.request, company: p.company, prices: quotes.map((q) => ({ id: q.price_id, amount: q.amount, terms: q.terms })) } });
     },
   }),
   update_prospect: def({
@@ -91,6 +101,8 @@ export const TOOLBOX: Record<string, Tool> = {
         effect: {
           records: [
             ...i.facts.map((body) => ({ t: 'memory' as const, subject: p.id, kind: 'fact' as const, body })),
+            // They agreed again after a price change: the stage is the same, but the order must be proposed again.
+            ...(i.stage && i.stage === p.stage && ctx.engine.outbox.hasOutdatedOrder(ctx.event.session_id, p.id) ? [{ t: 'event' as const, key: `stage/again/${ctx.event.event_key}`, body: { type: 'stage_changed', prospect_id: p.id, stage: i.stage } }] : []),
             ...(i.stage || i.product_id ? [{ t: 'stage' as const, subject: p.id, stage: i.stage ?? p.stage, productId: i.product_id }] : []),
           ],
           actions: i.stage && i.stage !== p.stage ? [{ kind: 'update_pipeline', subject: p.id, step: `stage/${i.stage}`, payload: { stage: i.stage, product_id: i.product_id } }] : [],

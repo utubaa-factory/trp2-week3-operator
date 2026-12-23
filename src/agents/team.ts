@@ -1,5 +1,6 @@
 import type { Decision, Engine, Handler } from '../engine.ts';
 import type { Model } from '../model/model.ts';
+import { moneyIn } from '../policy/money.ts';
 import { amountsIn, contactHash, type Action } from '../policy/gate.ts';
 import type { StoredEvent } from '../store/events.ts';
 import type { Product, Rule } from '../registry/schemas.ts';
@@ -12,7 +13,7 @@ type Body = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 
 /** Events only our own code may create. The same type arriving from outside is treated as unknown. */
-const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer'];
+const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer', 'redraft', 'quote_honored'];
 const EXTERNAL = ['session_started', 'prospect_added', 'mail_received', 'owner_decision', 'owner_message', 'order_status'];
 
 export function typeOf(body: Body, origin: 'external' | 'internal'): string {
@@ -78,14 +79,18 @@ export function team(model: Model): (engine: Engine) => Handler {
         return mergeDecisions([{ records: [...inbound, ...(pl.moves.reply ? [{ t: 'stage' as const, subject: p.id, stage: pl.moves.reply }] : [])] }, d]);
       }
       case 'owner_decision': {
-        const row = engine.outbox.byKey(s, str(body.ref) ?? '');
+        const asked = engine.outbox.approval(s, str(body.ref) ?? '');
+        const row = engine.outbox.byKey(s, asked?.idem_key ?? str(body.ref) ?? '');
         if (!row) throw new Error(`decision about an unknown request ${String(body.ref)}`);
         const approve = body.approve === true;
-        const a = JSON.parse(row.action) as Action;
+        // An answer about anything but the open request changes nothing; commit() tells the owner.
+        if (row.kind !== 'ask_owner' && asked?.state !== 'open') return { approvals: [{ ref: asked?.id ?? '', approve }] };
+        const a = JSON.parse(asked?.action ?? row.action) as Action;
         const comment = str(body.comment);
         const tell = (text: string): Rec[] => (crm.prospect(s, a.subject) ? [{ t: 'event', key: `answer/${event.event_key}`, body: { type: 'owner_answer', prospect_id: a.subject, text } }] : []);
         if (row.kind === 'ask_owner') return { records: tell(`The owner answered "${String(a.payload.question)}": ${comment ?? (approve ? 'yes' : 'no')}`) };
-        return { approvals: [{ idemKey: row.idem_key, approve }], records: approve ? [] : tell(`The owner declined this ${row.kind}: ${JSON.stringify(a.payload)}${comment ? `. Reason: ${comment}` : ''}`) };
+        if (row.kind === 'honor_quote' && !approve) return { approvals: [{ ref: asked!.id, approve }], records: [{ t: 'event', key: `redraft/${asked!.id}`, body: { type: 'redraft', prospect_id: a.subject, kind: 'place_order', ref: row.idem_key } }] };
+        return { approvals: [{ ref: asked!.id, approve }], records: approve ? [] : tell(`The owner declined this ${row.kind}: ${JSON.stringify(a.payload)}${comment ? `. Reason: ${comment}` : ''}`) };
       }
       case 'owner_message': {
         const text = str(body.text) ?? '';
@@ -102,6 +107,19 @@ export function team(model: Model): (engine: Engine) => Handler {
         // They answered, or the matter is closed: a planned nudge would be noise.
         if (pl.closed.includes(p.stage) || crm.repliedSince(s, p.id, Number(body.since_event))) return {};
         return run(`Follow-up is due.${str(body.reason) ? ` Reason: ${str(body.reason)}` : ''}`, type, p.id).then((d) => withFollowUp(engine, event, d, Number(body.n ?? Infinity), now));
+      }
+      case 'redraft': {
+        const p = known(body.prospect_id);
+        if (pl.closed.includes(p.stage)) return {};
+        return run(
+          body.kind === 'place_order'
+            ? 'Their order is out of date because a price changed after they agreed. Nothing was ordered. Tell them the current price and ask if they still want it. Their earlier yes does not cover the new price.'
+            : `A mail we had not sent yet is out of date because a price changed. Write it again with the current offer. It said:\n${String(body.old ?? '')}`,
+          type, p.id);
+      }
+      case 'quote_honored': {
+        const p = known(body.prospect_id);
+        return run(`The owner keeps the price we quoted this customer. They are at stage ${p.stage}: place the order now.`, type, p.id);
       }
       case 'task':
         return run(`Task from the lead agent: ${String(body.task)}`, type, known(body.prospect_id).id);
@@ -123,7 +141,7 @@ function accountFor(engine: Engine, event: StoredEvent, text: string, d: Decisio
   const s = event.session_id;
   const products = (d.registryChanges ?? []).filter((c) => c.kind === 'products').map((c) => c.body as Product);
   const known = [...products, ...engine.registry.current(s, 'products', now).map((p) => p.body)].flatMap((p) => p.prices.map((x) => x.amount));
-  const wrote = amountsIn(text);
+  const wrote = [...amountsIn(text), ...moneyIn(text).flatMap((m) => (m.amount === null ? [] : [m.amount]))];
   const missed = wrote.length > 0 && (products.length === 0 || wrote.some((a) => !known.includes(a)));
   const held = engine.registry.current(s, 'rules', now).some((r) => r.id === PRICE_HOLD && r.body.when);
   const hold: Rule | null = missed

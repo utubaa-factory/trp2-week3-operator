@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { sha256 } from '../hash.ts';
+import { moneyIn } from './money.ts';
+import { Prices, render, withoutPrices, type Quote } from './prices.ts';
 import type { Registry } from '../registry/registry.ts';
 import { TIERS, type Condition, type Tier } from '../registry/schemas.ts';
 import type { Db } from '../store/db.ts';
@@ -14,6 +16,10 @@ export const Action = z
     product_id: z.string().optional(),
     claims: z.array(z.string()).default([]),
     payload: z.record(z.unknown()).default({}),
+    /** The mail before prices were filled in, and the prices that were. Both are set by code, never by a model. */
+    draft: z.string().optional(),
+    quotes: z.array(z.object({ product_id: z.string(), price_id: z.string(), amount: z.number(), says: z.string(), terms: z.string(), version: z.string() }).strict()).default([]),
+    redraft_of: z.string().optional(),
   })
   .strict();
 export type Action = z.infer<typeof Action>;
@@ -77,14 +83,31 @@ function test(c: Condition, facts: Facts): boolean {
 
 /** Decides an action's tier from the registry versions in force now. No model is involved. */
 export class Gate {
-  constructor(private readonly db: Db, private readonly registry: Registry) {}
+  readonly prices: Prices;
+  constructor(private readonly db: Db, private readonly registry: Registry) {
+    this.prices = new Prices(db, registry);
+  }
+
+  /** What a mail says apart from the prices code filled in. */
+  private ownWords(a: Action): string {
+    return a.draft === undefined ? strings(a.payload).join('\n') : [withoutPrices(a.draft), ...strings({ ...a.payload, body: '' })].join('\n');
+  }
+
+  /** Prices this action uses that are not in force any more: null when it is up to date. */
+  outdated(sessionId: string, a: Action, nowMs: number): Quote[] | null {
+    const old = this.prices.outdated(sessionId, a.subject, a.quotes, nowMs);
+    if (old.length) return old;
+    if (!a.to) return null;
+    const superseded = this.prices.superseded(sessionId, a.subject, nowMs);
+    return moneyIn(this.ownWords(a)).some((m) => m.amount !== null && superseded.has(m.amount)) ? [] : null;
+  }
 
   /** Earlier contacts with the same person in the last day. Declined drafts count, so a refused agent cannot keep trying. */
   private recentContacts(sessionId: string, a: Action, nowMs: number): number {
     const row = this.db
       .prepare(
         `SELECT COUNT(*) n FROM outbox o JOIN event e ON e.seq=o.source_event
-         WHERE o.session_id=? AND o.contact_hash=? AND o.state<>'blocked' AND e.virtual_ms>?
+         WHERE o.session_id=? AND o.contact_hash=? AND o.state NOT IN ('blocked','stale') AND e.virtual_ms>?
            AND o.seq < COALESCE((SELECT seq FROM outbox WHERE session_id=? AND idem_key=?), 9e15)`,
       )
       .get(sessionId, contactHash(a.to!), nowMs - 86_400_000, sessionId, idemKeyOf(sessionId, a)) as { n: number };
@@ -104,9 +127,10 @@ export class Gate {
     const verdicts: { tier: Tier; reason: string }[] = [{ tier: def.tier, reason: `default for ${action.kind}` }];
     const scope = products.filter((p) => p.body.status === 'active' && (!action.product_id || p.id === action.product_id));
     if (action.product_id && scope.length === 0) verdicts.push({ tier: 'never', reason: `product ${action.product_id} is not active` });
-    const listed = new Set(scope.flatMap((p) => p.body.prices.map((x) => x.amount)));
     const evidence = new Set(scope.flatMap((p) => p.body.evidence.map((x) => x.id)));
     const text = strings(action.payload).join('\n');
+    if (action.draft !== undefined && action.payload.body !== render(action.draft, action.quotes)) verdicts.push({ tier: 'never', reason: 'the text does not match its draft and prices' });
+    const money = def.contacts_person ? moneyIn(this.ownWords(action), scope.flatMap((p) => p.body.evidence.map((x) => x.claim)).join('\n')) : [];
     const words = (this.db.prepare('SELECT title, body FROM inbound WHERE session_id=? AND subject=?').all(sessionId, action.subject) as { title: string | null; body: string }[])
       .map((r) => `${r.title ?? ''} ${r.body}`);
     const known = new Set(figuresIn([...words, ...scope.flatMap((p) => [...p.body.prices.map((x) => x.terms), ...p.body.evidence.map((x) => x.claim)])].join('\n')));
@@ -121,8 +145,9 @@ export class Gate {
       recipient_opted_out:
         action.to !== undefined &&
         this.db.prepare('SELECT 1 FROM opt_out WHERE session_id=? AND contact_hash=?').get(sessionId, contactHash(action.to)) !== undefined,
-      amounts: amountsIn(text).length,
-      unlisted_amounts: amountsIn(text).filter((a) => !listed.has(a)).length,
+      amounts: money.length + action.quotes.length,
+      reprices: action.redraft_of !== undefined && action.quotes.length > 0,
+      unlisted_amounts: money.length,
       mentions_discount: mentionsDiscount(text),
       claims_without_evidence: action.claims.filter((c) => !evidence.has(c)).length,
     };

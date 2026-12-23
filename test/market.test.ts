@@ -5,7 +5,7 @@ import type { Model } from '../src/model/model.ts';
 import { runMarket, SESSION } from '../sim/market.ts';
 import { goodModel, hostileModel } from '../sim/models.ts';
 import { inventedTeams, worldPeople } from '../sim/personas.ts';
-import { fakeMail, S, seed, setup } from './helpers.ts';
+import { fakeMail, priced, S, seed, setup } from './helpers.ts';
 
 const people = [...worldPeople(join(import.meta.dirname, '..', 'world', 'world.yaml')), ...inventedTeams(6)];
 /** A model that makes the same tool calls every time. */
@@ -19,8 +19,8 @@ async function ownerSays(text: string, model: Model) {
   await engine.drain();
   const rule = (id: string) => engine.registry.current(S, 'rules', 0).find((r) => r.id === id)?.body;
   const pilot = () => engine.registry.one(S, 'products', 'delivery-harness', 0).prices.find((p) => p.id === 'pilot')!.amount;
-  const priced = () => engine.outbox.preview(S, { kind: 'send_mail', subject: 'x', step: 'y', to: 'x@y.test', payload: { body: 'The pilot is $1,500.' } }).tier;
-  return { engine, rule, pilot, priced, sent: notes.delivered.map((d) => d.action) };
+  const priceTier = () => engine.outbox.preview(S, priced(engine, 'The pilot is {{price:pilot}}.')).tier;
+  return { engine, rule, pilot, priceTier, sent: notes.delivered.map((d) => d.action) };
 }
 
 describe('a simulated market', () => {
@@ -63,7 +63,7 @@ describe('owner messages', () => {
   it('holds priced mails when a new price was not recorded, and tells the owner', async () => {
     const r = await ownerSays('The pilot now costs $1,800.', always(['no_action', { why: 'ignored' }]));
     expect(r.pilot()).toBe(1500);
-    expect(r.priced()).toBe('wait_for_owner');
+    expect(r.priceTier()).toBe('wait_for_owner');
     expect(JSON.stringify(r.sent)).toContain('could not record');
   });
   it('records a price and lets it out again', async () => {

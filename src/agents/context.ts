@@ -1,5 +1,6 @@
 import type { Engine } from '../engine.ts';
 import { sha256 } from '../hash.ts';
+import { priceText } from '../policy/prices.ts';
 import type { Agent } from '../registry/schemas.ts';
 
 export type ManifestEntry = { source: string; hash: string; tokens: number; budget: number; dropped: number };
@@ -30,7 +31,7 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
           .map(({ body: b }) =>
             [
               `Product ${b.id}: ${b.title}`,
-              ...b.prices.map((x) => `  price ${x.id}: $${x.amount.toLocaleString('en-US')} (${x.terms})`),
+              ...engine.prices.list(sessionId, subject, now, b.id).map((q) => `  price ${q.price_id}: ${priceText(q)} (${q.terms}). To state it, write {{price:${q.price_id}}}`),
               ...b.evidence.map((x) => `  evidence ${x.id}: ${x.claim}`),
               ...b.limits.map((x) => `  limit: ${x.text}`),
             ].join('\n'),

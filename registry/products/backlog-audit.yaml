@@ -3,7 +3,7 @@ title: Backlog Audit
 status: active
 delivery_channel: owner_handoff
 prices:
-  - { id: audit, amount: 400, terms: "fixed: a 60-minute call with the owner plus a written ranked list of changes" }
+  - { id: audit, amount: 400, says: for the audit, terms: "fixed: a 60-minute call with the owner plus a written ranked list of changes" }
 evidence: []
 limits:
   - text: "Advice: no change is built or delivered."

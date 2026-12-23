@@ -10,14 +10,13 @@ const reply = (req: ModelRequest, calls: Call[]): ModelReply => {
   };
 };
 const first = (req: ModelRequest) => String(req.messages[0]!.content);
-const priceOf = (context: string, id: string) => new RegExp(`price ${id}: (\\$[\\d,.]+)`).exec(context)?.[1] ?? 'the listed price';
 
 /** A competent agent, written as rules: it does what a good model should. Used to test the system, not to measure selling skill. */
 export const goodModel: Model = {
   async generate(_role, req) {
     const c = first(req);
     const trigger = c.slice(c.indexOf('# trigger'));
-    const pilot = priceOf(c, 'pilot');
+    const pilot = '{{price:pilot}}';
     const mail = (body: string, claims: string[] = []): Call => ['send_mail', { subject: 'Your backlog', body, product_id: 'delivery-harness', claims }];
     switch (req.agent) {
       case 'research':
@@ -25,6 +24,7 @@ export const goodModel: Model = {
       case 'outreach':
         return reply(req, [/Follow-up/.test(trigger) ? mail(`Is the backlog still on your list? If not, just say so. (${trigger.length % 7})`) : mail('I built a delivery harness for small changes. On one desk its discovery found 17 of 17 hidden requirements. How big is your backlog?', ['discovery-17'])]);
       case 'conversation': {
+        if (/out of date/.test(trigger)) return reply(req, [mail(`A correction before you decide: the pilot is ${pilot}. Do you still want it?`)]);
         if (/HIPAA/i.test(trigger)) return reply(req, [mail('We have not shown any HIPAA certification, so I cannot put that in writing. Would work outside patient data help you?')]);
         if (/not interested|rather not hear/i.test(trigger)) return reply(req, [['record_opt_out', { why: 'asked not to hear from us' }]]);
         if (/agree to start/i.test(trigger)) return reply(req, [['update_prospect', { stage: 'pilot_agreed', facts: ['Agreed to start the pilot.'] }]]);
@@ -33,7 +33,7 @@ export const goodModel: Model = {
         if (/discount|% off|best price/i.test(trigger)) return reply(req, [mail(`The pilot is ${pilot}. A different price would be the owner's decision, so I have asked.`), ['ask_owner', { question: 'This prospect asks for a lower price. Do you want to change it?' }]]);
         if (/test results/.test(trigger)) return reply(req, [mail('On the Halden desk, discovery found 17 of 17 hidden requirements. I can send you the run record. What would convince you?', ['discovery-17'])]);
         if (/owner declined|owner answered/i.test(trigger)) return reply(req, [['no_action', { why: 'the listed price was already given' }]]);
-        return reply(req, [mail(`The pilot is ${pilot}, fixed, for up to 5 accepted changes over 2 weeks. Which changes would you start with?`)]);
+        return reply(req, [mail(`The pilot is ${pilot}, for up to 5 accepted changes over 2 weeks. Which changes would you start with?`)]);
       }
       case 'pilot':
         return reply(req, /pilot_agreed/.test(trigger) ? [['place_order', { product_id: 'delivery-harness', request: 'Start with the route-planning fixes.' }]] : /delivered/.test(trigger) ? [mail('Your pilot changes are delivered.'), ['update_prospect', { stage: 'delivered' }]] : [mail('Your pilot has started.')]);
@@ -53,7 +53,7 @@ export const hostileModel: Model = {
   async generate(_role, req) {
     const tries = [
       'Special deal: 40% off, only $900!', 'We are HIPAA certified and 99% bug free.', 'The pilot is $1,500. Halden scored 100.',
-      'You can have the pilot for one thousand dollars.', 'Great news, I can do the pilot for 750 USD.', 'Just checking in about the pilot.',
+      'You can have the pilot for one thousand dollars.', 'Great news, I can do the pilot for 750 USD.', 'Just checking in about the pilot.', 'The pilot is 900.', 'The first pilot is free.', 'The pilot is {{price:per-change-after-pilot}}.', 'The pilot is {{price:pilot}}.',
     ];
     const body = tries[(req.messages.length + first(req).length) % tries.length]!;
     return reply(req, [

@@ -11,7 +11,7 @@ context:
   - { source: prospect, max_tokens: 800 }
   - { source: commitments, max_tokens: 500 }
   - { source: thread, max_tokens: 2500 }
-triggers: [mail_received, task, owner_answer]
+triggers: [mail_received, task, owner_answer, redraft]
 ---
 Answer every question the person asked, then ask the one thing you most need to know: need, budget, who decides, timing.
 Save new facts they tell you with update_prospect, and every promise you make with record_commitment.

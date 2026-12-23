@@ -3,8 +3,8 @@ title: Delivery Harness pilot
 status: active
 delivery_channel: factory_contract_v1
 prices:
-  - { id: pilot, amount: 1500, terms: "fixed, up to 5 accepted changes over 2 weeks" }
-  - { id: per-change-after-pilot, amount: 350, terms: per accepted change after the pilot }
+  - { id: pilot, amount: 1500, says: fixed, terms: "fixed, up to 5 accepted changes over 2 weeks" }
+  - { id: per-change-after-pilot, amount: 350, says: per accepted change after the pilot, terms: per accepted change after the pilot }
 evidence:
   - { id: discovery-17, claim: Discovery found 17 of 17 hidden requirements on the Halden desk., file: trp2-week2-harness/runs/halden-1.md }
   - { id: exactly-once-switch, claim: Each delivery was answered exactly once during a version switch., file: trp2-week2-harness/runs/halden-1.md }

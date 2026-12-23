@@ -43,7 +43,7 @@ export class Crm {
     return this.db.prepare('SELECT 1 FROM inbound WHERE session_id=? AND subject=? AND event_seq>?').get(sessionId, subject, eventSeq) !== undefined;
   }
   wrote(sessionId: string, subject: string): boolean {
-    return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND contact_hash IS NOT NULL AND kind='send_mail' AND json_extract(action,'$.subject')=? AND state NOT IN ('blocked','declined')").get(sessionId, subject) !== undefined;
+    return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND contact_hash IS NOT NULL AND kind='send_mail' AND json_extract(action,'$.subject')=? AND state NOT IN ('blocked','declined','stale')").get(sessionId, subject) !== undefined;
   }
   /** Outbound text comes from the outbox itself, so there is no second copy to disagree with. */
   thread(sessionId: string, subject: string): ThreadItem[] {
@@ -52,7 +52,7 @@ export class Crm {
         `SELECT 'them' AS "from", title, body, 'received' AS state, event_seq AS at, 0 AS o FROM inbound WHERE session_id=?1 AND subject=?2
          UNION ALL
          SELECT 'us', json_extract(action,'$.payload.subject'), json_extract(action,'$.payload.body'), state, COALESCE(source_event,0), 1
-           FROM outbox WHERE session_id=?1 AND kind='send_mail' AND json_extract(action,'$.subject')=?2 AND state NOT IN ('blocked','declined')
+           FROM outbox WHERE session_id=?1 AND kind='send_mail' AND json_extract(action,'$.subject')=?2 AND state NOT IN ('blocked','declined','stale')
          ORDER BY at, o`,
       )
       .all(sessionId, subject) as ThreadItem[];

@@ -1,5 +1,5 @@
 id: RULE-001
-text: Quote only current prices from the product registry. Any other amount waits for the owner.
+text: State prices only through a price placeholder. Any other wording about an amount of money waits for the owner.
 when:
   all:
     - { fact: contacts_person, operator: equal, value: true }

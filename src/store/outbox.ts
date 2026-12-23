@@ -1,12 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { sha256 } from '../hash.ts';
 import { Action, contactHash, idemKeyOf, type ActionInput, type Gate, type Verdict } from '../policy/gate.ts';
+import type { Quote } from '../policy/prices.ts';
 import { tx, type Db } from './db.ts';
 import { backoff, type Retry } from './events.ts';
 
-export type OutboxState = 'ready' | 'sending' | 'done' | 'held' | 'declined' | 'blocked' | 'uncertain' | 'dead';
+export type OutboxState = 'ready' | 'sending' | 'done' | 'held' | 'declined' | 'blocked' | 'uncertain' | 'dead' | 'stale';
+export type Approval = { id: string; idem_key: string; action: string; action_hash: string; policy_hash: string; state: 'open' | 'approved' | 'declined' | 'void' };
 export type OutboxRow = {
   seq: number; session_id: string; idem_key: string; kind: string; action: string; action_hash: string; state: OutboxState;
-  tier: string; reasons: string; policy_hash: string; approved_action_hash: string | null; approved_policy_hash: string | null;
+  tier: string; reasons: string; policy_hash: string; registry_version: string | null; approved_action_hash: string | null; approved_policy_hash: string | null;
   attempts: number; next_at: number; source_event: number | null; result: string | null; error: string | null;
 };
 export type Claimed = { row: OutboxRow; action: Action; service: string };
@@ -23,6 +26,8 @@ export class Outbox {
     private readonly gate: Gate,
     private readonly retry: Retry,
     private readonly onDone: (row: OutboxRow, action: Action, virtualNow: number) => void = () => {},
+    /** An unsent action was rejected because a price it uses changed. Runs inside the same transaction. */
+    private readonly onStale: (row: OutboxRow, action: Action, old: Quote[], virtualNow: number) => void = () => {},
   ) {}
 
   get(seq: number): OutboxRow | undefined {
@@ -33,20 +38,21 @@ export class Outbox {
     return (this.db.prepare('SELECT virtual_ms FROM session WHERE id=?').get(sessionId) as { virtual_ms: number }).virtual_ms;
   }
 
-  /** Call inside the transaction that marks the source event done. A blocked draft may be replaced, and a declined one by a different one; nothing else may. */
+  /** Call inside the transaction that marks the source event done. A blocked or outdated draft may be replaced, and a declined one by a different one; nothing else may. */
   enqueue(sessionId: string, input: ActionInput, sourceEvent: number | null): OutboxRow {
     const action = Action.parse(input);
     const key = idemKeyOf(sessionId, action);
     const v = this.gate.check(sessionId, action, this.virtualNow(sessionId));
     this.db
       .prepare(
-        `INSERT INTO outbox (session_id, idem_key, kind, action, action_hash, state, tier, reasons, policy_hash, contact_hash, source_event)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        `INSERT INTO outbox (session_id, idem_key, kind, action, action_hash, state, tier, reasons, policy_hash, contact_hash, source_event, registry_version)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT (session_id, idem_key) DO UPDATE SET action=excluded.action, action_hash=excluded.action_hash, state=excluded.state,
-           tier=excluded.tier, reasons=excluded.reasons, policy_hash=excluded.policy_hash, contact_hash=excluded.contact_hash, source_event=excluded.source_event
-         WHERE outbox.state='blocked' OR (outbox.state='declined' AND outbox.action_hash<>excluded.action_hash)`,
+           tier=excluded.tier, reasons=excluded.reasons, policy_hash=excluded.policy_hash, contact_hash=excluded.contact_hash, source_event=excluded.source_event,
+           registry_version=excluded.registry_version, approved_action_hash=NULL, approved_policy_hash=NULL, attempts=0, next_at=0, error=NULL
+         WHERE outbox.state IN ('blocked','stale') OR (outbox.state='declined' AND outbox.action_hash<>excluded.action_hash)`,
       )
-      .run(sessionId, key, action.kind, JSON.stringify(action), sha256(action), stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, action.to ? contactHash(action.to) : null, sourceEvent);
+      .run(sessionId, key, action.kind, JSON.stringify(action), sha256(action), stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, action.to ? contactHash(action.to) : null, sourceEvent, this.gate.prices.versions(sessionId, this.virtualNow(sessionId)));
     const row = this.byKey(sessionId, key)!;
     if (row.state === 'held') this.askApproval(row);
     return row;
@@ -57,26 +63,90 @@ export class Outbox {
   }
 
   preview(sessionId: string, input: ActionInput): Verdict {
+    const action = Action.parse(input);
+    if (this.gate.outdated(sessionId, action, this.virtualNow(sessionId))) return { tier: 'never', reasons: ['this states a price that is no longer in force'], policyHash: '', service: null };
     return this.gate.check(sessionId, Action.parse(input), this.virtualNow(sessionId));
   }
 
-  /** One request per held action and policy version: a changed price asks again, a repeat does not. */
+  approval(sessionId: string, id: string): Approval | undefined {
+    return this.db.prepare('SELECT * FROM approval WHERE session_id=? AND id=?').get(sessionId, id) as Approval | undefined;
+  }
+
+  /** One open request per held action: the same draft under the same rules is not asked twice, and a new draft voids the old request. */
   private askApproval(row: OutboxRow): void {
     if (OWNER_KINDS.includes(row.kind)) return;
+    const open = this.db.prepare("SELECT * FROM approval WHERE session_id=? AND idem_key=? AND state='open'").get(row.session_id, row.idem_key) as Approval | undefined;
+    if (open && open.action_hash === row.action_hash && open.policy_hash === row.policy_hash) return;
+    this.voidRequests(row);
+    const id = `approval-${randomUUID()}`;
+    this.db
+      .prepare('INSERT INTO approval (id, session_id, idem_key, action, action_hash, policy_hash) VALUES (?,?,?,?,?,?)')
+      .run(id, row.session_id, row.idem_key, row.action, row.action_hash, row.policy_hash);
     const a = JSON.parse(row.action) as Action;
     this.enqueue(
       row.session_id,
-      { kind: 'request_approval', subject: a.subject, step: `${row.idem_key}:${row.policy_hash}`, payload: { ref: row.idem_key, action: a, reasons: JSON.parse(row.reasons) } },
+      { kind: 'request_approval', subject: a.subject, step: id, payload: { ref: id, action: a, action_key: row.idem_key, registry_version: row.registry_version, reasons: JSON.parse(row.reasons) } },
       row.source_event,
     );
   }
 
-  /** An approval covers this exact action under the policy the owner saw. If either changes, it is asked again. */
-  decide(sessionId: string, idemKey: string, approve: boolean): boolean {
-    const sql = approve
-      ? "UPDATE outbox SET state='ready', approved_action_hash=action_hash, approved_policy_hash=policy_hash WHERE session_id=? AND idem_key=? AND state='held'"
-      : "UPDATE outbox SET state='declined' WHERE session_id=? AND idem_key=? AND state='held'";
-    return this.db.prepare(sql).run(sessionId, idemKey).changes === 1;
+  private voidRequests(row: OutboxRow): void {
+    this.db.prepare("UPDATE approval SET state='void' WHERE session_id=? AND idem_key=? AND state='open'").run(row.session_id, row.idem_key);
+  }
+
+  /**
+   * The owner's answer to one request. It counts once, and only for the exact draft and rules that request showed.
+   * 'old' means it changed nothing; if the action still needs an answer, a new request has gone out.
+   */
+  decide(sessionId: string, approvalId: string, approve: boolean): 'approved' | 'declined' | 'old' {
+    const asked = this.approval(sessionId, approvalId);
+    if (asked?.state !== 'open') return 'old';
+    const row = this.byKey(sessionId, asked.idem_key)!;
+    const a = JSON.parse(row.action) as Action;
+    const now = this.virtualNow(sessionId);
+    if (row.state !== 'held' || row.action_hash !== asked.action_hash) {
+      this.voidRequests(row);
+      return 'old';
+    }
+    if (this.rejectIfOutdated(row, a, now)) return 'old';
+    const v = this.gate.check(sessionId, a, now);
+    if (approve && v.policyHash !== asked.policy_hash) {
+      this.voidRequests(row);
+      this.db.prepare('UPDATE outbox SET state=?, tier=?, reasons=?, policy_hash=? WHERE seq=?').run(stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, row.seq);
+      if (stateFor(v) === 'held') this.askApproval(this.get(row.seq)!);
+      return 'old';
+    }
+    const answer = approve ? 'approved' : 'declined';
+    this.db.prepare('UPDATE approval SET state=? WHERE id=?').run(answer, asked.id);
+    if (approve) this.db.prepare("UPDATE outbox SET state='ready', approved_action_hash=action_hash, approved_policy_hash=policy_hash WHERE seq=?").run(row.seq);
+    else this.db.prepare("UPDATE outbox SET state='declined' WHERE seq=?").run(row.seq);
+    return answer;
+  }
+
+  /** An action drafted at a price that has changed is never sent, whoever approved it. Call inside a transaction. */
+  private rejectIfOutdated(row: OutboxRow, a: Action, now: number): boolean {
+    const old = this.gate.outdated(row.session_id, a, now);
+    if (!old) return false;
+    this.voidRequests(row);
+    this.db.prepare("UPDATE outbox SET state='stale', error='a price it uses has changed' WHERE seq=?").run(row.seq);
+    this.onStale(row, a, old, now);
+    return true;
+  }
+
+  /** Right after a price change: rejects every unsent action that used the old price. Call inside a transaction. */
+  rejectOutdated(sessionId: string): void {
+    const rows = this.db.prepare("SELECT * FROM outbox WHERE session_id=? AND state IN ('ready','held')").all(sessionId) as OutboxRow[];
+    for (const r of rows) this.rejectIfOutdated(r, JSON.parse(r.action) as Action, this.virtualNow(sessionId));
+  }
+
+  /** The last mail that really gave this person exactly this price. */
+  deliveredQuote(sessionId: string, subject: string, q: Quote): OutboxRow | undefined {
+    const rows = this.db.prepare("SELECT * FROM outbox WHERE session_id=? AND kind='send_mail' AND state='done' AND json_extract(action,'$.subject')=? ORDER BY seq DESC").all(sessionId, subject) as OutboxRow[];
+    return rows.find((r) => (JSON.parse(r.action) as Action).quotes.some((x) => x.product_id === q.product_id && x.price_id === q.price_id && x.amount === q.amount && x.terms === q.terms));
+  }
+
+  hasOutdatedOrder(sessionId: string, subject: string): boolean {
+    return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='place_order' AND state='stale' AND json_extract(action,'$.subject')=?").get(sessionId, subject) !== undefined;
   }
 
   /**
@@ -97,6 +167,7 @@ export class Outbox {
           .get(now) as OutboxRow | undefined;
         if (!row) return null;
         const action = JSON.parse(row.action) as Action;
+        if (this.rejectIfOutdated(row, action, this.virtualNow(row.session_id))) continue;
         const v = this.gate.check(row.session_id, action, this.virtualNow(row.session_id));
         const approved = v.tier === 'wait_for_owner' && row.approved_action_hash === row.action_hash && row.approved_policy_hash === v.policyHash;
         const state = approved ? 'ready' : stateFor(v);
