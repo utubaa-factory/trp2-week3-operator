@@ -1,8 +1,11 @@
 import type { Action, ActionInput } from './policy/gate.ts';
 import { Prices, type Quote } from './policy/prices.ts';
+import { explain } from './policy/explain.ts';
 import { contactHash, Gate } from './policy/gate.ts';
+import { applyChange, PRICE_HOLD, type ProductChange } from './policy/owner-changes.ts';
+import type { Templates } from './policy/templates.ts';
 import { Registry, type Seed } from './registry/registry.ts';
-import type { Kind } from './registry/schemas.ts';
+import type { Kind, Template } from './registry/schemas.ts';
 import { Crm, type Rec } from './store/crm.ts';
 import { tx, type Db } from './store/db.ts';
 import { Events, type Retry, type StoredEvent } from './store/events.ts';
@@ -15,6 +18,8 @@ export type Decision = {
   actions?: ActionInput[];
   optOuts?: string[];
   registryChanges?: { kind: Kind; id: string; body: unknown; effectiveMs?: number }[];
+  /** Clear changes to products the owner wrote. They apply on top of each other. */
+  productChanges?: ProductChange[];
   /** `ref` is the approval request's own id, never the action's key. */
   approvals?: { ref: string; approve: boolean }[];
   /** The owner's answers about events we gave up on. */
@@ -40,6 +45,11 @@ export type Service = {
   idempotent: boolean;
   /** Looks up an earlier send by key: its result, or null if it never happened. */
   find?(input: { sessionId: string; idemKey: string; action: ActionInput }): Promise<unknown | null>;
+  /**
+   * How long after a cut-off send the service guarantees that "not found" means it will never happen. Leave it out when
+   * there is no such guarantee: a send can land after we looked, so the owner is asked instead of sending again.
+   */
+  lookupFinalMs?: number;
 };
 
 export type EngineOptions = {
@@ -62,6 +72,7 @@ export class Engine {
   readonly outbox: Outbox;
   readonly crm: Crm;
   readonly prices: Prices;
+  readonly templates: Templates;
   private readonly handler: Handler | undefined;
   private readonly services: Record<string, Service>;
   private readonly now: () => number;
@@ -75,13 +86,16 @@ export class Engine {
     this.sessions = new Sessions(db, this.registry, o.seed);
     this.events = new Events(db, retry);
     this.crm = new Crm(db, this.registry, this.events);
-    this.outbox = new Outbox(db, new Gate(db, this.registry), retry, (row, a, at) => this.crm.actionDone(row.session_id, row.kind, a.subject, at), (row, a, old) => this.priceChanged(row, a, old));
+    const gate = new Gate(db, this.registry);
+    this.templates = gate.templates;
+    this.outbox = new Outbox(db, gate, retry, (row, a, at) => this.crm.actionDone(row.session_id, row.kind, a.subject, at), (row, a, old) => this.priceChanged(row, a, old),
+      (row, a, at) => explain(db, this.registry, this.crm, row, a, at));
     this.services = { registry: this.registryService(), ...o.services };
     this.handler = o.handler?.(this);
     this.now = o.now ?? Date.now;
     // One process owns the database, so anything left half-done belongs to a process that died.
     this.events.recover();
-    this.outbox.recover();
+    this.outbox.recover(this.now());
     // A send that was cut off and cannot be looked up will not settle by itself.
     tx(db, () => { for (const row of this.outbox.allUncertain()) if (!this.outbox.timesAsked(row.seq)) this.unsettled(row, row.error ?? 'outcome unknown'); });
   }
@@ -94,9 +108,10 @@ export class Engine {
         this.db.prepare('INSERT OR IGNORE INTO opt_out (session_id, contact_hash, source_event) VALUES (?,?,?)').run(event.session_id, contactHash(c), event.seq);
       for (const r of d.registryChanges ?? [])
         this.registry.put(event.session_id, r.kind, r.id, r.body, r.effectiveMs ?? event.virtual_ms, `event:${event.seq}`);
-      if (d.registryChanges?.some((r) => r.kind === 'products')) this.outbox.rejectOutdated(event.session_id);
+      for (const c of d.productChanges ?? []) this.changeProduct(event.session_id, c, event.virtual_ms, `event:${event.seq}`);
+      if (d.productChanges?.length || d.registryChanges?.some((r) => r.kind === 'products')) this.outbox.rejectOutdated(event.session_id);
       const old = [
-        ...(d.approvals ?? []).filter((a) => this.outbox.decide(event.session_id, a.ref, a.approve) === 'old').map((a) => a.ref),
+        ...(d.approvals ?? []).filter((a) => this.decide(event, a.ref, a.approve) === 'old').map((a) => a.ref),
         ...(d.failed ?? []).filter((f) => !this.events.resolveFailed(f.seq, f.retry)).map((f) => `event/${f.seq}`),
         ...(d.sends ?? []).filter((x) => !this.outbox.resolveFailed(x.seq, x.round, x.retry)).map((x) => `send/${x.seq}/${x.round}`),
       ];
@@ -106,6 +121,22 @@ export class Engine {
       for (const a of d.actions ?? []) this.outbox.enqueue(event.session_id, a, event.seq);
       this.events.done(event.seq);
     });
+  }
+
+  private changeProduct(s: string, c: ProductChange, nowMs: number, source: string): void {
+    this.registry.put(s, 'products', c.product_id, applyChange(this.registry.one(s, 'products', c.product_id, nowMs), c), nowMs, source);
+  }
+
+  private decide(event: StoredEvent, ref: string, approve: boolean): 'approved' | 'declined' | 'old' {
+    const s = event.session_id;
+    const answer = this.outbox.decide(s, ref, approve);
+    const asked = this.outbox.approval(s, ref);
+    if (answer === 'declined' && asked && (JSON.parse(asked.action) as Action).kind === 'approve_template') {
+      const id = (JSON.parse(asked.action) as Action).subject;
+      for (const who of this.outbox.templateDecided(s, id, false))
+        this.events.put(s, `template-declined/${id}/${who}`, { type: 'template_declined', prospect_id: who, reason: event.body.comment }, null, { origin: 'internal' });
+    }
+    return answer;
   }
 
   /** Nobody else would notice a given-up event, and its hold keeps stopping mails. So the owner decides: again, or skip. */
@@ -131,10 +162,10 @@ export class Engine {
     const quoted = row.kind === 'place_order' ? old.filter((q) => this.outbox.deliveredQuote(s, a.subject, q)) : [];
     const step = `${row.idem_key}/${row.action_hash}`;
     if (quoted.length) this.outbox.enqueue(s, { kind: 'honor_quote', subject: a.subject, step, payload: { quotes: quoted, question: `The customer agreed at ${quoted.map((q) => `$${q.amount} ${q.says}`).join(', ')}, which we sent them. Keep that price for this customer?` } }, row.source_event);
-    else this.events.put(s, `redraft/${step}`, { type: 'redraft', prospect_id: a.subject, kind: row.kind, ref: row.idem_key, old: a.draft ?? a.payload.body ?? a.payload.request }, null, { origin: 'internal' });
+    else this.events.put(s, `redraft/${step}`, { type: 'redraft', prospect_id: a.subject, kind: row.kind, ref: row.idem_key, step: a.step, template_id: a.template_id, old: a.draft ?? a.payload.body ?? a.payload.request }, null, { origin: 'internal' });
   }
 
-  /** Registry changes the owner had to confirm: a looser rule, or an old quote kept for one customer. Recording the same version twice changes nothing, so a retry is safe. */
+  /** Registry changes the owner had to confirm: a looser rule, new wording, an unclear price, or an old quote kept for one customer. Recording the same version twice changes nothing, so a retry is safe. */
   private registryService(): Service {
     return {
       idempotent: true,
@@ -147,8 +178,27 @@ export class Engine {
           });
           return { honored: action.subject };
         }
+        const now = this.sessions.get(sessionId)!.virtual_ms;
+        const source = `approved:${idemKey}`;
+        if (action.kind === 'approve_template') {
+          const t = action.payload!.template as Template;
+          tx(this.db, () => {
+            this.registry.put(sessionId, 'templates', t.id, t, now, source);
+            this.outbox.templateDecided(sessionId, t.id, true);
+          });
+          return { approved: t.id };
+        }
+        if (action.kind === 'change_product') {
+          tx(this.db, () => {
+            this.changeProduct(sessionId, action.payload!.change as ProductChange, now, source);
+            const held = this.registry.current(sessionId, 'rules', now).some((r) => r.id === PRICE_HOLD && r.body.when);
+            if (held && this.outbox.changesWaiting(sessionId) === 0) this.registry.put(sessionId, 'rules', PRICE_HOLD, { id: PRICE_HOLD, text: 'Prices are up to date.' }, now, source);
+            this.outbox.rejectOutdated(sessionId);
+          });
+          return { changed: action.subject };
+        }
         const rule = action.payload!.rule as { id: string };
-        this.registry.put(sessionId, 'rules', rule.id, rule, this.sessions.get(sessionId)!.virtual_ms, `approved:${idemKey}`);
+        this.registry.put(sessionId, 'rules', rule.id, rule, now, source);
         return { recorded: rule.id };
       },
     };
@@ -188,7 +238,10 @@ export class Engine {
     }
     try {
       const signal = AbortSignal.timeout(this.o.sendTimeoutMs ?? 30_000);
-      this.outbox.done(c.row.seq, await service.send({ sessionId: c.row.session_id, idemKey: c.row.idem_key, action: c.action, signal }));
+      const input = { sessionId: c.row.session_id, idemKey: c.row.idem_key, action: c.action };
+      // An earlier attempt may have landed since we last looked, so look once more before repeating it.
+      const landed = c.row.uncertain_at !== null && !service.idempotent && service.find ? await service.find(input) : null;
+      this.outbox.done(c.row.seq, landed ?? (await service.send({ ...input, signal })));
     } catch (e) {
       if (e instanceof NotSent) this.tryLater(c.row, text(e));
       else if (e instanceof Refused) this.giveUp(c.row, text(e));
@@ -236,13 +289,18 @@ export class Engine {
       try {
         const found = service.find ? await service.find({ sessionId: row.session_id, idemKey: row.idem_key, action: JSON.parse(row.action) as ActionInput }) : null;
         if (found !== null) this.outbox.done(row.seq, found);
-        else this.tryLater(row, row.error ?? 'outcome unknown');
+        else if (service.idempotent || (service.lookupFinalMs !== undefined && this.now() - row.uncertain_at! >= service.lookupFinalMs)) this.tryLater(row, row.error ?? 'outcome unknown');
+        else this.stillUnknown(row, row.error ?? 'outcome unknown');
       } catch (e) {
-        tx(this.db, () => { if (this.outbox.lookupFailed(row, text(e), this.now())) this.askAboutSend(row, text(e), true); });
+        this.stillUnknown(row, text(e));
       }
       return true;
     }
     return false;
+  }
+
+  private stillUnknown(row: OutboxRow, error: string): void {
+    tx(this.db, () => { if (this.outbox.lookupFailed(row, error, this.now())) this.askAboutSend(row, error, true); });
   }
 
   /** Runs everything that is due now. */

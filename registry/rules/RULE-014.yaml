@@ -1,0 +1,8 @@
+id: RULE-014
+text: A price or product change that the owner's words do not settle beyond doubt waits for a clear yes.
+when:
+  all:
+    - { fact: kind, operator: equal, value: change_product }
+    - { fact: unclear, operator: equal, value: true }
+tier: wait_for_owner
+locked: true

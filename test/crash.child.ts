@@ -11,6 +11,7 @@ const world = join(dir, 'world.txt');
 const dieHere = async (point: string) => { if (crash === point) { process.kill(process.pid, 'SIGKILL'); await new Promise((r) => setTimeout(r, 60_000)); } };
 const outside: Service = {
   idempotent: false,
+  lookupFinalMs: 0, // a file: whatever a dead process did not write will never appear
   send: async ({ idemKey }) => { await dieHere('before'); appendFileSync(world, `${idemKey}\n`); await dieHere('after'); return { ok: true }; },
   find: async ({ idemKey }) => (existsSync(world) && readFileSync(world, 'utf8').includes(idemKey) ? { ok: true } : null),
 };

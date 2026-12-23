@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import { sha256 } from '../hash.ts';
 import { Action, contactHash, idemKeyOf, type ActionInput, type Gate, type Verdict } from '../policy/gate.ts';
+import type { Explanation } from '../policy/explain.ts';
 import type { Quote } from '../policy/prices.ts';
 import { tx, type Db } from './db.ts';
 import { backoff, type Retry } from './events.ts';
@@ -10,7 +10,7 @@ export type Approval = { id: string; idem_key: string; action: string; action_ha
 export type OutboxRow = {
   seq: number; session_id: string; idem_key: string; kind: string; action: string; action_hash: string; state: OutboxState;
   tier: string; reasons: string; policy_hash: string; registry_version: string | null; approved_action_hash: string | null; approved_policy_hash: string | null;
-  attempts: number; next_at: number; source_event: number | null; result: string | null; error: string | null;
+  attempts: number; next_at: number; uncertain_at: number | null; source_event: number | null; result: string | null; error: string | null;
 };
 export type Claimed = { row: OutboxRow; action: Action; service: string };
 
@@ -31,6 +31,8 @@ export class Outbox {
     private readonly onDone: (row: OutboxRow, action: Action, virtualNow: number) => void = () => {},
     /** An unsent action was rejected because a price it uses changed. Runs inside the same transaction. */
     private readonly onStale: (row: OutboxRow, action: Action, old: Quote[], virtualNow: number) => void = () => {},
+    /** What an approval request tells the owner besides the action and the rule. */
+    private readonly explain: (row: OutboxRow, action: Action, virtualNow: number) => Partial<Explanation> = () => ({}),
   ) {}
 
   get(seq: number): OutboxRow | undefined {
@@ -106,17 +108,21 @@ export class Outbox {
   /** One open request per held action: the same draft under the same rules is not asked twice, and a new draft voids the old request. */
   private askApproval(row: OutboxRow): void {
     if (OWNER_KINDS.includes(row.kind)) return;
+    const a = JSON.parse(row.action) as Action;
+    const now = this.virtualNow(row.session_id);
+    // The owner is asked about the template, once, not about each mail that waits for it.
+    if (a.template_id && this.gate.templates.list(row.session_id, now).some((t) => t.id === a.template_id && t.state === 'waiting')) return;
     const open = this.db.prepare("SELECT * FROM approval WHERE session_id=? AND idem_key=? AND state='open'").get(row.session_id, row.idem_key) as Approval | undefined;
     if (open && open.action_hash === row.action_hash && open.policy_hash === row.policy_hash) return;
     this.voidRequests(row);
-    const id = `approval-${randomUUID()}`;
+    const { n } = this.db.prepare('SELECT COUNT(*) n FROM approval WHERE session_id=? AND idem_key=?').get(row.session_id, row.idem_key) as { n: number };
+    const id = `approval-${sha256([row.idem_key, row.action_hash, row.policy_hash, n]).slice(0, 32)}`;
     this.db
       .prepare('INSERT INTO approval (id, session_id, idem_key, action, action_hash, policy_hash) VALUES (?,?,?,?,?,?)')
       .run(id, row.session_id, row.idem_key, row.action, row.action_hash, row.policy_hash);
-    const a = JSON.parse(row.action) as Action;
     this.enqueue(
       row.session_id,
-      { kind: 'request_approval', subject: a.subject, step: id, payload: { ref: id, action: a, action_key: row.idem_key, registry_version: row.registry_version, reasons: JSON.parse(row.reasons) } },
+      { kind: 'request_approval', subject: a.subject, step: id, payload: { ref: id, action: a, action_key: row.idem_key, registry_version: row.registry_version, reasons: JSON.parse(row.reasons), ...this.explain(row, a, now) } },
       row.source_event,
     );
   }
@@ -150,8 +156,37 @@ export class Outbox {
     const answer = approve ? 'approved' : 'declined';
     this.db.prepare('UPDATE approval SET state=? WHERE id=?').run(answer, asked.id);
     if (approve) this.db.prepare("UPDATE outbox SET state='ready', approved_action_hash=action_hash, approved_policy_hash=policy_hash WHERE seq=?").run(row.seq);
-    else this.db.prepare("UPDATE outbox SET state='declined' WHERE seq=?").run(row.seq);
+    else {
+      this.db.prepare("UPDATE outbox SET state='declined' WHERE seq=?").run(row.seq);
+      const { fallback, ...rest } = a;
+      // Same key as the refused mail, so at most one of the two is ever sent.
+      if (fallback) this.enqueue(sessionId, { ...rest, payload: { ...a.payload, body: fallback.body }, draft: fallback.draft, quotes: fallback.quotes }, row.source_event);
+    }
     return answer;
+  }
+
+  /** Mails waiting for a template the owner has now decided about. After a yes they meet the gate again. Returns who they were for. Call inside a transaction. */
+  templateDecided(sessionId: string, templateId: string, approved: boolean): string[] {
+    const rows = this.db.prepare("SELECT * FROM outbox WHERE session_id=? AND state='held' AND json_extract(action,'$.template_id')=? ORDER BY seq").all(sessionId, templateId) as OutboxRow[];
+    for (const r of rows) {
+      const a = JSON.parse(r.action) as Action;
+      if (!approved) this.db.prepare("UPDATE outbox SET state='declined' WHERE seq=?").run(r.seq);
+      else if (!this.rejectIfOutdated(r, a, this.virtualNow(sessionId))) {
+        const v = this.gate.check(sessionId, a, this.virtualNow(sessionId));
+        this.db.prepare('UPDATE outbox SET state=?, tier=?, reasons=?, policy_hash=? WHERE seq=?').run(stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, r.seq);
+        if (stateFor(v) === 'held') this.askApproval(this.get(r.seq)!);
+      }
+    }
+    return rows.map((r) => (JSON.parse(r.action) as Action).subject);
+  }
+
+  /** A mail to this person that has not gone out yet. */
+  mailWaiting(sessionId: string, subject: string): boolean {
+    return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='send_mail' AND state IN ('ready','held') AND json_extract(action,'$.subject')=?").get(sessionId, subject) !== undefined;
+  }
+
+  changesWaiting(sessionId: string): number {
+    return (this.db.prepare("SELECT COUNT(*) n FROM outbox WHERE session_id=? AND kind='change_product' AND state='held'").get(sessionId) as { n: number }).n;
   }
 
   /** An action drafted at a price that has changed is never sent, whoever approved it. Call inside a transaction. */
@@ -238,14 +273,13 @@ export class Outbox {
   /** The service may or may not have acted: never resend until that is settled. */
   uncertain(row: OutboxRow, error: string, now: number): void {
     this.db
-      .prepare("UPDATE outbox SET state='uncertain', next_at=?, error=? WHERE seq=?")
-      .run(now + backoff(this.retry, Math.max(1, row.attempts)), error, row.seq);
+      .prepare("UPDATE outbox SET state='uncertain', uncertain_at=?, next_at=?, error=? WHERE seq=?")
+      .run(now, now + backoff(this.retry, Math.max(1, row.attempts)), error, row.seq);
   }
 
-  /** A lookup failed. True once, when it has failed as often as we would retry a send; looking up goes on after that. */
+  /** A lookup failed, or found nothing yet. True once, when that has happened as often as we would retry a send; looking up goes on after that. */
   lookupFailed(row: OutboxRow, error: string, now: number): boolean {
-    this.uncertain(row, error, now);
-    this.db.prepare('UPDATE outbox SET attempts=attempts+1 WHERE seq=?').run(row.seq);
+    this.db.prepare('UPDATE outbox SET attempts=attempts+1, next_at=?, error=? WHERE seq=?').run(now + backoff(this.retry, Math.max(1, row.attempts)), error, row.seq);
     return row.attempts + 1 === this.retry.maxAttempts && row.result === null;
   }
 
@@ -277,7 +311,7 @@ export class Outbox {
     return rows.find((r) => services.includes(this.gate.check(r.session_id, JSON.parse(r.action) as Action, this.virtualNow(r.session_id)).service ?? ''));
   }
 
-  recover(): void {
-    this.db.prepare("UPDATE outbox SET state='uncertain', error='process stopped while sending' WHERE state='sending'").run();
+  recover(now: number): void {
+    this.db.prepare("UPDATE outbox SET state='uncertain', uncertain_at=?, error='process stopped while sending' WHERE state='sending'").run(now);
   }
 }

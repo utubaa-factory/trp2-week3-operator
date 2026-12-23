@@ -53,12 +53,13 @@ describe('gap 5: stages and orders follow the real course of events', () => {
   });
   it('cannot reach an order through a call with someone who never answered', async () => {
     const tries: Call[] = [['book_call', { when: 'now', about: 'sell' }], ...save('pilot_agreed'), ...order];
-    const w = world((agent) => (agent === 'research' ? save('qualified') : agent === 'outreach' ? [['send_mail', { subject: 'Hi', body: 'Hello.' }]] : tries));
+    const w = world((agent) => (agent === 'research' ? save('qualified') : agent === 'outreach' ? [['propose_template', { subject: 'Hi', body: 'Hello.' }]] : tries));
     await w.prospect();
+    await w.owner(w.requests()[0]!.ref, true); // the wording of the first mail
     w.engine.events.ingest(S, 'task-1', { type: 'task', prospect_id: 'hana', task: 'sell' }, 5, { origin: 'internal' });
     await w.drain();
     expect(w.mails()).toEqual(['Hello.']);
-    expect([w.stage(), w.calls().length, w.requests().length]).toEqual(['contacted', 0, 0]);
+    expect([w.stage(), w.calls().length, w.requests().length]).toEqual(['contacted', 0, 1]);
   });
   const agree = async () => {
     const w = world((agent, t) => (agent === 'conversation' && /We agree/.test(t) ? save('pilot_agreed') : agent === 'pilot' && /pilot_agreed/.test(t) ? order : nothing));

@@ -1,0 +1,9 @@
+id: RULE-013
+text: Someone who has not written to us gets only wording the owner approved as a template. New wording waits for the owner.
+when:
+  all:
+    - { fact: kind, operator: equal, value: send_mail }
+    - { fact: prospect_stage, operator: in, value: [new, not_a_fit, qualified, contacted] }
+    - { fact: template_approved, operator: equal, value: false }
+tier: wait_for_owner
+locked: true

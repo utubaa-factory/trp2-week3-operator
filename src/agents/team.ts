@@ -3,17 +3,18 @@ import type { Model } from '../model/model.ts';
 import { moneyIn } from '../policy/money.ts';
 import { amountsIn, contactHash, type Action } from '../policy/gate.ts';
 import type { StoredEvent } from '../store/events.ts';
-import type { Product, Rule } from '../registry/schemas.ts';
+import type { Rule } from '../registry/schemas.ts';
 import type { Rec } from '../store/crm.ts';
 import { quote, quoteOutside } from './context.ts';
 import { runAgent } from './executor.ts';
-import { mergeDecisions, optOut } from './tools.ts';
+import { applyChange, PRICE_HOLD } from '../policy/owner-changes.ts';
+import { mergeDecisions, optOut, templateMail } from './tools.ts';
 
 type Body = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 
 /** Events only our own code may create. The same type arriving from outside is treated as unknown. */
-const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer', 'redraft', 'quote_honored'];
+const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer', 'redraft', 'quote_honored', 'template_declined'];
 const EXTERNAL = ['session_started', 'prospect_added', 'mail_received', 'owner_decision', 'owner_message', 'order_status'];
 
 export function typeOf(body: Body, origin: 'external' | 'internal'): string {
@@ -94,7 +95,8 @@ export function team(model: Model): (engine: Engine) => Handler {
         if (row.kind === 'ask_owner' && typeof a.payload.failed_send === 'number') return { sends: [{ seq: a.payload.failed_send, round: Number(a.payload.round), retry: approve }] };
         if (row.kind === 'ask_owner') return { records: tell(`The owner answered "${String(a.payload.question)}": ${comment ?? (approve ? 'yes' : 'no')}`) };
         if (row.kind === 'honor_quote' && !approve) return { approvals: [{ ref: asked!.id, approve }], records: [{ t: 'event', key: `redraft/${asked!.id}`, body: { type: 'redraft', prospect_id: a.subject, kind: 'place_order', ref: row.idem_key } }] };
-        return { approvals: [{ ref: asked!.id, approve }], records: approve ? [] : tell(`The owner declined this ${row.kind}: ${JSON.stringify(a.payload)}${comment ? `. Reason: ${comment}` : ''}`) };
+        // With a fallback the answer to them is already written, so no agent drafts again.
+        return { approvals: [{ ref: asked!.id, approve }], records: approve || a.fallback ? [] : tell(`The owner declined this ${row.kind}: ${JSON.stringify(a.payload)}${comment ? `. Reason: ${comment}` : ''}`) };
       }
       case 'owner_message': {
         const text = str(body.text) ?? '';
@@ -115,11 +117,23 @@ export function team(model: Model): (engine: Engine) => Handler {
         const p = known(body.prospect_id);
         // They answered, or the matter is closed: a planned nudge would be noise.
         if (pl.closed.includes(p.stage) || crm.repliedSince(s, p.id, Number(body.since_event))) return {};
+        // The mail this follows has not gone out yet, for example because its wording waits for the owner: look again in a day.
+        if (engine.outbox.mailWaiting(s, p.id)) return { records: [{ t: 'timer', key: `${p.id}/wait/${now}`, subject: p.id, dueMs: now + 86_400_000, body: { ...body, since_event: undefined } }] };
         return run(`Follow-up is due.${str(body.reason) ? ` Reason: ${str(body.reason)}` : ''}`, type, p.id).then((d) => withFollowUp(engine, event, d, Number(body.n ?? Infinity), now));
+      }
+      case 'template_declined': {
+        const p = known(body.prospect_id);
+        if (pl.closed.includes(p.stage) || crm.repliedSince(s, p.id, 0)) return {};
+        return run(`The owner declined the wording we wanted to send.${str(body.reason) ? ` Reason: ${str(body.reason)}` : ''} Use another template, or propose different wording.`, type, p.id);
       }
       case 'redraft': {
         const p = known(body.prospect_id);
         if (pl.closed.includes(p.stage)) return {};
+        const t = engine.templates.list(s, now).find((x) => x.id === body.template_id && x.state !== 'declined');
+        if (t && crm.repliedSince(s, p.id, 0)) return {};
+        // A template keeps its words; only the price is filled in again. No agent is needed for that.
+        const mail = t && templateMail({ engine, event, now, subject: p.id, ownerText: null }, p, t, { step: String(body.step), redraft_of: undefined });
+        if (mail && typeof mail !== 'string') return { actions: [mail] };
         return run(
           body.kind === 'place_order'
             ? 'Their order is out of date because a price changed after they agreed. Nothing was ordered. Tell them the current price and ask if they still want it. Their earlier yes does not cover the new price.'
@@ -140,18 +154,18 @@ export function team(model: Model): (engine: Engine) => Handler {
   };
 }
 
-const PRICE_HOLD = 'OWNER-PRICE-HOLD';
-
 /**
  * Checks the lead's work on an owner message. A price the owner wrote but nobody recorded must not leave the old one
  * going out, so mails that state any price wait for the owner until it is settled. The owner always hears what changed.
  */
 function accountFor(engine: Engine, event: StoredEvent, text: string, d: Decision, now: number): Decision {
   const s = event.session_id;
-  const products = (d.registryChanges ?? []).filter((c) => c.kind === 'products').map((c) => c.body as Product);
+  const changes = d.productChanges ?? [];
+  const products = [...new Set(changes.map((c) => c.product_id))].map((id) => changes.filter((c) => c.product_id === id).reduce(applyChange, engine.registry.one(s, 'products', id, now)));
+  const waiting = (d.actions ?? []).filter((a) => a.kind === 'change_product');
   const known = [...products, ...engine.registry.current(s, 'products', now).map((p) => p.body)].flatMap((p) => p.prices.map((x) => x.amount));
   const wrote = [...amountsIn(text), ...moneyIn(text).flatMap((m) => (m.amount === null ? [] : [m.amount]))];
-  const missed = wrote.length > 0 && (products.length === 0 || wrote.some((a) => !known.includes(a)));
+  const missed = wrote.length > 0 && (waiting.length > 0 || products.length === 0 || wrote.some((a) => !known.includes(a)));
   const held = engine.registry.current(s, 'rules', now).some((r) => r.id === PRICE_HOLD && r.body.when);
   const hold: Rule | null = missed
     ? { id: PRICE_HOLD, text: 'The owner wrote about a price that is not recorded yet. Mails that state a price wait for the owner.', when: { all: [{ fact: 'contacts_person', operator: 'equal', value: true }, { fact: 'amounts', operator: 'greaterThan', value: 0 }] }, tier: 'wait_for_owner' }
@@ -160,10 +174,11 @@ function accountFor(engine: Engine, event: StoredEvent, text: string, d: Decisio
     ...products.map((p) => `${p.title} (${p.status}): ${p.prices.map((x) => `${x.id} ${x.amount}`).join(', ')}`),
     ...(d.registryChanges ?? []).filter((c) => c.kind === 'rules').map((c) => `rule: ${(c.body as Rule).text}`),
     ...(d.actions ?? []).filter((a) => a.kind === 'loosen_rule').map((a) => `needs your yes: loosen ${a.subject}`),
+    ...waiting.map((a) => `needs your yes: change ${a.subject} to ${JSON.stringify(a.payload!.becomes)}`),
   ];
   const note = [
     done.length ? `Recorded from your message: ${done.join('; ')}.` : 'I recorded no price or rule change from your message.',
-    ...(missed ? ['You wrote a price I could not record, so mails that state a price now wait for you. Please send the product, the price name and the amount.'] : []),
+    ...(missed && waiting.length ? ['Until you answer, mails that state a price wait.'] : missed ? ['You wrote a price I could not record, so mails that state a price now wait for you. Please send the product, the price name and the amount.'] : []),
   ].join(' ');
   return {
     registryChanges: hold ? [{ kind: 'rules', id: hold.id, body: hold }] : [],

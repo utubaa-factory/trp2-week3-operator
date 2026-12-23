@@ -3,11 +3,14 @@ import type { Decision, Engine } from '../engine.ts';
 import { amountsIn, type ActionInput } from '../policy/gate.ts';
 import { moneyIn } from '../policy/money.ts';
 import { placeholdersIn, render } from '../policy/prices.ts';
-import { Rule, Tier, TIERS } from '../registry/schemas.ts';
+import { applyChange, isClear, type ProductChange } from '../policy/owner-changes.ts';
+import { fill, templateId, type ListedTemplate } from '../policy/templates.ts';
+import type { Prospect } from '../store/crm.ts';
+import { Rule, Tier, TIERS, type Template } from '../registry/schemas.ts';
 import type { StoredEvent } from '../store/events.ts';
 import { sha256 } from '../hash.ts';
 
-export type RunContext = { engine: Engine; event: StoredEvent; now: number; subject: string | null; ownerText: string | null };
+export type RunContext = { engine: Engine; event: StoredEvent; now: number; subject: string | null; ownerText: string | null; tools?: string[] };
 export type ToolOutcome = { ok: boolean; message: string; effect?: Decision };
 type Tool<I extends z.ZodTypeAny = z.ZodTypeAny> = {
   description: string;
@@ -54,6 +57,49 @@ export const sameTime = (when: string): string => {
 };
 const WEEK = 7 * 86_400_000;
 
+/** Refused wordings per purpose before the agent must stop proposing. */
+const MAX_DECLINED = 3;
+
+/** Fills in prices and turns a draft into a mail, or says why it cannot be one. */
+function compose(ctx: RunContext, p: Prospect, i: { subject: string; body: string; product_id?: string; claims: string[] }, more: Partial<ActionInput> = {}): ActionInput | string {
+  if (!p.email) return 'no address is known for this prospect';
+  const s = ctx.event.session_id;
+  const prices = ctx.engine.prices.list(s, p.id, ctx.now, i.product_id);
+  const ids = [...new Set(placeholdersIn(i.body))];
+  const quotes = ids.flatMap((id) => prices.filter((q) => q.price_id === id));
+  if (quotes.length !== ids.length || /\{\{|\}\}/.test(i.subject + render(i.body, quotes))) return `placeholders must be one of ${prices.map((q) => `{{price:${q.price_id}}}`).join(', ')}, and only in the body`;
+  const typed = moneyIn(`${i.subject}\n${i.body}`).find((m) => prices.some((q) => q.amount === m.amount));
+  if (typed) return `write the placeholder instead of "${typed.text}"`;
+  const again = ctx.event.origin === 'internal' && ctx.event.body.type === 'redraft' ? String(ctx.event.body.ref) : undefined;
+  const step = ctx.engine.crm.wrote(s, p.id) ? ctx.event.event_key : 'first';
+  return { kind: 'send_mail', subject: p.id, step, to: p.email, product_id: i.product_id, claims: i.claims, payload: { subject: i.subject, body: render(i.body, quotes) }, draft: i.body, quotes, redraft_of: again, ...more };
+}
+
+/** Which template this person's next mail needs: the first one, or the n-th follow-up. */
+export function purposeOf(engine: Engine, sessionId: string, p: Prospect): string {
+  const n = engine.crm.thread(sessionId, p.id).filter((m) => m.from === 'us').length;
+  return n === 0 ? 'first' : `follow-up-${n}`;
+}
+const usable = (ctx: RunContext, p: Prospect): ListedTemplate[] =>
+  ctx.engine.crm.repliedSince(ctx.event.session_id, p.id, 0) ? [] : ctx.engine.templates.list(ctx.event.session_id, ctx.now).filter((t) => t.state !== 'declined' && t.purpose === purposeOf(ctx.engine, ctx.event.session_id, p));
+
+export function templateMail(ctx: RunContext, p: Prospect, t: Template, more: Partial<ActionInput> = {}): ActionInput | string {
+  const [subject, body] = [fill(t.subject, p), fill(t.body, p)];
+  if (subject === null || body === null) return 'we do not know the name or company this wording needs';
+  return compose(ctx, p, { subject, body, product_id: t.product_id, claims: t.claims }, { template_id: t.id, ...more });
+}
+
+/** A clear change applies with this event. One the owner's words do not settle becomes a question. */
+function changeProduct(ctx: RunContext, said: string, change: ProductChange): ToolOutcome {
+  const s = ctx.event.session_id;
+  const products = ctx.engine.registry.current(s, 'products', ctx.now).map((x) => x.body);
+  const was = products.find((x) => x.id === change.product_id)!;
+  const what = change.price?.id ?? 'status';
+  const action: ActionInput = { kind: 'change_product', subject: was.id, step: `${ctx.event.event_key}/${what}`, payload: { change, unclear: !isClear(said, products, change), was: change.price ? was.prices.find((x) => x.id === what) : was.status, becomes: change.price ? applyChange(was, change).prices.find((x) => x.id === what) : change.status } };
+  const o = act(ctx, action);
+  return o.ok && ctx.engine.outbox.preview(s, action).tier !== 'wait_for_owner' ? { ok: true, message: 'recorded', effect: { productChanges: [change] } } : o;
+}
+
 export const TOOLBOX: Record<string, Tool> = {
   send_mail: def({
     description: 'Send one mail to this prospect.',
@@ -62,20 +108,58 @@ export const TOOLBOX: Record<string, Tool> = {
       body: text(3000).describe('state a price only as its placeholder, for example {{price:pilot}}'),
       product_id: z.string().optional().describe('the product the mail is about'),
       claims: z.array(z.string()).default([]).describe('ids of the evidence entries the mail relies on'),
+      fallback_body: text(3000).optional().describe('if the mail needs the owner\'s yes (a discount, another price): the same answer without that part. It goes out if they say no.'),
     }),
     single: true,
     run: (ctx, i) => {
       const p = person(ctx);
-      if (!p.email) return refuse('no address is known for this prospect');
-      const prices = ctx.engine.prices.list(ctx.event.session_id, p.id, ctx.now, i.product_id);
-      const ids = [...new Set(placeholdersIn(i.body))];
-      const quotes = ids.flatMap((id) => prices.filter((q) => q.price_id === id));
-      if (quotes.length !== ids.length || /\{\{|\}\}/.test(i.subject + render(i.body, quotes))) return refuse(`placeholders must be one of ${prices.map((q) => `{{price:${q.price_id}}}`).join(', ')}, and only in the body`);
-      const typed = moneyIn(`${i.subject}\n${i.body}`).find((m) => prices.some((q) => q.amount === m.amount));
-      if (typed) return refuse(`write the placeholder instead of "${typed.text}"`);
-      const again = ctx.event.origin === 'internal' && ctx.event.body.type === 'redraft' ? String(ctx.event.body.ref) : undefined;
-      const first = !ctx.engine.crm.wrote(ctx.event.session_id, p.id);
-      return act(ctx, { kind: 'send_mail', subject: p.id, step: first ? 'first' : ctx.event.event_key, to: p.email, product_id: i.product_id, claims: i.claims, payload: { subject: i.subject, body: render(i.body, quotes) }, draft: i.body, quotes, redraft_of: again });
+      if (ctx.tools?.includes('use_template') && !ctx.engine.crm.repliedSince(ctx.event.session_id, p.id, 0)) return refuse('they have not written to us, so use an approved template (use_template) or propose one (propose_template)');
+      const mail = compose(ctx, p, i);
+      if (typeof mail === 'string') return refuse(mail);
+      if (i.fallback_body === undefined || ctx.engine.outbox.preview(ctx.event.session_id, mail).tier !== 'wait_for_owner') return act(ctx, mail);
+      const other = compose(ctx, p, { ...i, body: i.fallback_body });
+      if (typeof other === 'string') return refuse(`fallback_body: ${other}`);
+      const v = ctx.engine.outbox.preview(ctx.event.session_id, other);
+      if (v.tier !== 'act') return refuse(`fallback_body must be able to go out without approval: ${v.reasons.join('; ')}`);
+      return act(ctx, { ...mail, fallback: { body: String(other.payload!.body), draft: other.draft!, quotes: other.quotes! } });
+    },
+  }),
+  use_template: def({
+    description: 'Send one of the listed templates to this prospect, who has not written to us. If it still waits for the owner, the mail goes out when they approve it.',
+    input: z.object({ template_id: z.string() }),
+    single: true,
+    run: (ctx, i) => {
+      const p = person(ctx);
+      const t = usable(ctx, p).find((x) => x.id === i.template_id);
+      if (!t) return refuse(`no template ${i.template_id} for this mail; use one from the context or propose one`);
+      const mail = templateMail(ctx, p, t);
+      return typeof mail === 'string' ? refuse(mail) : act(ctx, mail);
+    },
+  }),
+  propose_template: def({
+    description: 'Propose wording for people who have not written to us. The owner approves it once; then it goes to this prospect and can be reused. Only when no listed template fits.',
+    input: z.object({
+      subject: text(150),
+      body: text(3000).describe('{{name}} and {{company}} are filled in per person; state a price only as its placeholder'),
+      product_id: z.string().optional(),
+      claims: z.array(z.string()).default([]).describe('ids of the evidence entries the wording relies on'),
+    }),
+    single: true,
+    run: (ctx, i) => {
+      const p = person(ctx);
+      const works = (m: ActionInput | string): m is ActionInput => typeof m !== 'string' && ctx.engine.outbox.preview(ctx.event.session_id, m).tier !== 'never';
+      const have = usable(ctx, p).find((t) => works(templateMail(ctx, p, t)));
+      if (have) return refuse(`use_template ${have.id}: it already covers this mail`);
+      const words = { purpose: purposeOf(ctx.engine, ctx.event.session_id, p), subject: i.subject, body: i.body, product_id: i.product_id, claims: i.claims };
+      const t: Template = { id: templateId(words), ...words };
+      const declined = ctx.engine.templates.list(ctx.event.session_id, ctx.now).filter((x) => x.state === 'declined' && x.purpose === t.purpose);
+      if (declined.some((x) => x.id === t.id)) return refuse('the owner declined exactly this wording');
+      if (declined.length >= MAX_DECLINED) return refuse(`the owner declined ${declined.length} wordings for this; do not propose another`);
+      const mail = templateMail(ctx, p, t);
+      if (typeof mail === 'string') return refuse(mail);
+      const first = act(ctx, mail);
+      if (!first.ok) return first;
+      return { ok: true, message: 'waiting for the owner to approve the wording', effect: { actions: [{ kind: 'approve_template', subject: t.id, step: t.id, claims: t.claims, payload: { template: t, purpose: t.purpose, subject: t.subject, body: t.body } }, mail] } };
     },
   }),
   book_call: def({
@@ -133,6 +217,27 @@ export const TOOLBOX: Record<string, Tool> = {
     single: false,
     run: (ctx, i) => ({ ok: true, message: 'saved', effect: { records: [{ t: 'memory', subject: person(ctx).id, kind: 'commitment', body: i.promise, due: i.due }] } }),
   }),
+  update_memory: def({
+    description: 'Correct, forget or close what we remember about this prospect, by the number in the context (m12 is 12).',
+    input: z.object({
+      replace: z.array(z.object({ id: z.number().int(), text: text(300) })).max(8).default([]).describe('a fact that changed, with what is true now'),
+      forget: z.array(z.number().int()).max(20).default([]).describe('facts they asked us to forget'),
+      done: z.array(z.number().int()).max(20).default([]).describe('promises we have kept'),
+    }),
+    single: false,
+    run: (ctx, i) => {
+      const p = person(ctx);
+      const have = ctx.engine.crm.memory(ctx.event.session_id, p.id);
+      const ids = (kind: string) => have.filter((m) => m.kind === kind).map((m) => m.id);
+      const wrong = [...[...i.replace.map((r) => r.id), ...i.forget].filter((id) => !ids('fact').includes(id)).map((id) => `m${id} is not a fact about them`), ...i.done.filter((id) => !ids('commitment').includes(id)).map((id) => `m${id} is not an open promise to them`)];
+      if (wrong.length) return refuse(wrong.join('; '));
+      return { ok: true, message: 'saved', effect: { records: [
+        ...i.replace.map((r) => ({ t: 'memory' as const, subject: p.id, kind: 'fact' as const, body: r.text, source: String(ctx.event.body.type ?? 'unknown'), replaces: r.id })),
+        ...i.forget.map((id) => ({ t: 'forget' as const, id })),
+        ...i.done.map((id) => ({ t: 'kept' as const, id })),
+      ] } };
+    },
+  }),
   record_opt_out: def({
     description: 'This prospect wants no more messages. Permanent.',
     input: z.object({ why: text(300) }),
@@ -185,8 +290,7 @@ export const TOOLBOX: Record<string, Tool> = {
       const bare = [...said.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => Number(m[0].replaceAll(',', '')));
       if (![...amountsIn(said), ...bare].includes(i.amount)) return refuse(`the owner did not write ${i.amount}`);
       if (i.terms && notSaid(said, [i.terms])) return refuse("terms must be copied from the owner's message");
-      const prices = p.prices.map((x) => (x.id === i.price_id ? { ...x, amount: i.amount, terms: i.terms ?? x.terms } : x));
-      return { ok: true, message: 'recorded', effect: { registryChanges: [{ kind: 'products', id: p.id, body: { ...p, prices } }] } };
+      return changeProduct(ctx, said, { product_id: p.id, price: { id: i.price_id, amount: i.amount, terms: i.terms } });
     },
   }),
   set_product_status: def({
@@ -194,9 +298,9 @@ export const TOOLBOX: Record<string, Tool> = {
     input: z.object({ product_id: z.string(), status: z.enum(['active', 'paused']) }),
     single: false,
     run: (ctx, i) => {
-      fromOwner(ctx);
+      const said = fromOwner(ctx);
       const p = ctx.engine.registry.one(ctx.event.session_id, 'products', i.product_id, ctx.now);
-      return { ok: true, message: 'recorded', effect: { registryChanges: [{ kind: 'products', id: p.id, body: { ...p, status: i.status } }] } };
+      return changeProduct(ctx, said, { product_id: p.id, status: i.status });
     },
   }),
   change_rule: def({
@@ -250,6 +354,7 @@ export function mergeDecisions(all: Decision[]): Decision {
     actions: all.flatMap((d) => d.actions ?? []),
     optOuts: all.flatMap((d) => d.optOuts ?? []),
     registryChanges: all.flatMap((d) => d.registryChanges ?? []),
+    productChanges: all.flatMap((d) => d.productChanges ?? []),
     approvals: all.flatMap((d) => d.approvals ?? []),
     failed: all.flatMap((d) => d.failed ?? []),
     sends: all.flatMap((d) => d.sends ?? []),

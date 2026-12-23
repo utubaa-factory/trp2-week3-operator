@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import YAML from 'yaml';
 import { sha256 } from '../hash.ts';
@@ -19,6 +19,8 @@ function parseEntry(file: string, text: string): unknown {
 export function readSeed(dir: string): Seed {
   const seed: Seed = [];
   for (const kind of Object.keys(KINDS) as Kind[]) {
+    // Templates usually start empty: they are approved during the run.
+    if (kind === 'templates' && !existsSync(join(dir, kind))) continue;
     for (const f of readdirSync(join(dir, kind)).filter((x) => /\.(yaml|md)$/.test(x)).sort()) {
       const parsed = KINDS[kind].safeParse(parseEntry(f, readFileSync(join(dir, kind, f), 'utf8')));
       if (!parsed.success) throw new Error(`registry/${kind}/${f}: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);

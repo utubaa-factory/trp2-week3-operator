@@ -79,7 +79,7 @@ function runTool(ctx: RunContext, agent: Agent, name: string, input: unknown): T
   const parsed = tool.input.safeParse(input);
   if (!parsed.success) return { ok: false, message: `invalid input: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}` };
   try {
-    return tool.run(ctx, parsed.data);
+    return tool.run({ ...ctx, tools: agent.tools }, parsed.data);
   } catch (e) {
     return { ok: false, message: `refused: ${e instanceof Error ? e.message : String(e)}` };
   }

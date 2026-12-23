@@ -1,6 +1,7 @@
 import type { Engine } from '../engine.ts';
 import { sha256 } from '../hash.ts';
 import { priceText } from '../policy/prices.ts';
+import { purposeOf } from './tools.ts';
 import type { Agent } from '../registry/schemas.ts';
 
 export type ManifestEntry = { source: string; hash: string; tokens: number; budget: number; dropped: number };
@@ -47,6 +48,13 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
       };
     case 'rules':
       return { fixed: true, items: registry.current(sessionId, 'rules', now).map((r) => `${r.id}: ${r.body.text}${r.body.tier ? ` [${r.body.tier}]` : ''}`) };
+    case 'templates': {
+      if (!p || crm.repliedSince(sessionId, p.id, 0)) return { fixed: true, items: ['They have written to us: answer with send_mail.'] };
+      const purpose = purposeOf(engine, sessionId, p);
+      const t = engine.templates.list(sessionId, now).filter((x) => x.purpose === purpose);
+      const state = { approved: 'approved', waiting: 'waiting for the owner', declined: 'declined by the owner, do not repeat it' };
+      return { fixed: true, items: [`This mail needs a template for: ${purpose}.`, ...t.map((x) => `${x.id} (${state[x.state]})\nSubject: ${x.subject}\n${x.body}`)] };
+    }
     case 'prospect': {
       if (!p) return { fixed: true, items: ['No prospect.'] };
       const facts = crm.memory(sessionId, p.id).filter((m) => m.kind === 'fact');
@@ -55,14 +63,14 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
         items: [
           `Stage: ${p.stage}.${p.product_id ? ` Product: ${p.product_id}.` : ''} Who they are, unverified:\n${quote(`${p.name}${p.role ? `, ${p.role}` : ''}${p.company ? `, ${p.company}` : ''}`)}`,
           ...(p.notes ? [`Unverified notes from the prospect list:\n${quote(p.notes)}`] : []),
-          ...facts.reverse().map((f) => `Unverified claim (source: ${f.source}):\n${quote(f.body)}`),
+          ...facts.reverse().map((f) => `m${f.id}, unverified claim (source: ${f.source}, time ${f.at_ms}):\n${quote(f.body)}`),
         ],
       };
     }
     case 'commitments': {
       const c = p ? crm.memory(sessionId, p.id).filter((m) => m.kind === 'commitment') : [];
       const items = [
-        ...c.map((m) => `We promised: ${m.body}${m.due ? ` (due ${m.due})` : ''}`),
+        ...c.map((m) => `m${m.id} We promised: ${m.body}${m.due ? ` (due ${m.due})` : ''}`),
         ...(p ? engine.outbox.calls(sessionId, p.id) : []).map((x) => `${x.state === 'done' ? 'A call booked' : 'A call being booked'}: ${x.when}`),
       ];
       return { fixed: true, items: items.length ? items : ['None.'] };

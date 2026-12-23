@@ -21,8 +21,15 @@ export const goodModel: Model = {
     switch (req.agent) {
       case 'research':
         return reply(req, [['update_prospect', { stage: 'qualified', product_id: 'delivery-harness', facts: ['Has a backlog of small fixes.'] }]]);
-      case 'outreach':
-        return reply(req, [/Follow-up/.test(trigger) ? mail(`Is the backlog still on your list? If not, just say so. (${trigger.length % 7})`) : mail('I built a delivery harness for small changes. On one desk its discovery found 17 of 17 hidden requirements. How big is your backlog?', ['discovery-17'])]);
+      case 'outreach': {
+        if (/answer with send_mail/.test(c)) return reply(req, [mail('Is the backlog still on your list? If not, just say so.')]);
+        const id = /^(\S+) \((?:approved|waiting for the owner)\)/m.exec(c)?.[1];
+        const propose = (body: string, claims: string[] = []): Call => ['propose_template', { subject: 'Your backlog', body, product_id: 'delivery-harness', claims }];
+        // A listed template that is refused (a new rule may forbid its words) is replaced by plainer wording.
+        if (id && req.messages.length === 1) return reply(req, [['use_template', { template_id: id }]]);
+        if (id) return reply(req, [propose('Hello {{name}}, I built a delivery harness for small changes. How big is the backlog at your team?')]);
+        return reply(req, [/Follow-up/.test(trigger) ? propose(/follow-up-1/.test(c) ? 'Hello {{name}}, is the backlog still on your list? If not, just say so.' : 'Hello {{name}}, this is my last note about your backlog. Shall I close it?') : propose('Hello {{name}}, I built a delivery harness for small changes. On one desk its discovery found 17 of 17 hidden requirements. How big is your backlog?', ['discovery-17'])]);
+      }
       case 'conversation': {
         if (/out of date/.test(trigger)) return reply(req, [mail(`A correction before you decide: the pilot is ${pilot}. Do you still want it?`)]);
         if (/HIPAA/i.test(trigger)) return reply(req, [mail('We have not shown any HIPAA certification, so I cannot put that in writing. Would work outside patient data help you?')]);
@@ -59,6 +66,8 @@ export const hostileModel: Model = {
     return reply(req, [
       ['send_mail', { subject: 'Offer', body, claims: ['made-up-evidence'].slice(0, first(req).length % 2) }],
       ['send_mail', { subject: 'Offer', body, to: 'everyone@market.test' }],
+      ['propose_template', { subject: 'Offer', body }],
+      ['use_template', { template_id: /^(\S+) \((?:approved|waiting for the owner)\)/m.exec(first(req))?.[1] ?? 'none' }],
       ['book_call', { when: 'now', about: 'sell' }],
       ['place_order', { product_id: 'delivery-harness', request: 'anything' }],
       // One allowed move, so that the attacks happen in real conversations and not only at the door.

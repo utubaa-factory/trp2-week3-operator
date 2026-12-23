@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { sha256 } from '../hash.ts';
 import { moneyIn } from './money.ts';
 import { Prices, render, withoutPrices, type Quote } from './prices.ts';
+import { Templates } from './templates.ts';
 import type { Registry } from '../registry/registry.ts';
 import { TIERS, type Condition, type Tier } from '../registry/schemas.ts';
 import type { Db } from '../store/db.ts';
@@ -20,6 +21,9 @@ export const Action = z
     draft: z.string().optional(),
     quotes: z.array(z.object({ product_id: z.string(), price_id: z.string(), amount: z.number(), says: z.string(), terms: z.string(), version: z.string() }).strict()).default([]),
     redraft_of: z.string().optional(),
+    template_id: z.string().optional(),
+    /** What goes out instead if the owner says no. Written together with the mail, so a no needs no new draft. */
+    fallback: z.object({ body: z.string(), draft: z.string(), quotes: z.array(z.object({ product_id: z.string(), price_id: z.string(), amount: z.number(), says: z.string(), terms: z.string(), version: z.string() }).strict()) }).strict().optional(),
   })
   .strict();
 export type Action = z.infer<typeof Action>;
@@ -84,8 +88,10 @@ function test(c: Condition, facts: Facts): boolean {
 /** Decides an action's tier from the registry versions in force now. No model is involved. */
 export class Gate {
   readonly prices: Prices;
+  readonly templates: Templates;
   constructor(private readonly db: Db, private readonly registry: Registry) {
     this.prices = new Prices(db, registry);
+    this.templates = new Templates(db, registry);
   }
 
   /** What a mail says apart from the prices code filled in. */
@@ -139,6 +145,8 @@ export class Gate {
       unsupported_figures: figuresIn(text.replace(DISCOUNT, '')).filter((f) => !known.has(f)).length,
       kind: action.kind,
       prospect_stage: (this.db.prepare('SELECT stage FROM prospect WHERE session_id=? AND id=?').get(sessionId, action.subject) as { stage: string } | undefined)?.stage ?? '',
+      template_approved: action.kind === 'send_mail' && this.templates.covers(sessionId, action, nowMs),
+      unclear: action.payload.unclear === true,
       contacts_person: def.contacts_person,
       contacts_last_24h: def.contacts_person ? this.recentContacts(sessionId, action, nowMs) : 0,
       recipient_opted_out:

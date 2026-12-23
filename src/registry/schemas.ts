@@ -78,12 +78,18 @@ export type Rule = z.infer<typeof Rule>;
 export const Actions = z
   .object({
     id: Id,
-    actions: z.record(z.object({ tier: Tier, contacts_person: z.boolean(), service: z.string() }).strict()),
+    actions: z.record(z.object({ tier: Tier, contacts_person: z.boolean(), service: z.string(), if_yes: z.string().optional(), if_no: z.string().optional() }).strict()),
   })
   .strict();
 export type Actions = z.infer<typeof Actions>;
 
-export const SOURCES = ['owner', 'offer', 'rules', 'prospect', 'commitments', 'thread', 'pipeline'] as const;
+/** Approved wording for people who have not written to us. {{name}} and {{company}} are filled in per person, prices when it is sent. */
+export const Template = z
+  .object({ id: Id, purpose: Id, subject: z.string().min(1), body: z.string().min(1), product_id: Id.optional(), claims: z.array(z.string()).default([]) })
+  .strict();
+export type Template = z.infer<typeof Template>;
+
+export const SOURCES = ['owner', 'offer', 'rules', 'templates', 'prospect', 'commitments', 'thread', 'pipeline'] as const;
 export const Agent = z
   .object({
     id: Id,
@@ -116,6 +122,6 @@ export const Models = z
   .refine((m) => Object.values(m.roles).flat().every((x) => m.models[x]), 'unknown model in roles');
 export type Models = z.infer<typeof Models>;
 
-export const KINDS = { owner: Owner, products: Product, rules: Rule, actions: Actions, agents: Agent, models: Models } as const;
+export const KINDS = { owner: Owner, products: Product, rules: Rule, actions: Actions, agents: Agent, models: Models, templates: Template } as const;
 export type Kind = keyof typeof KINDS;
 export type EntryOf<K extends Kind> = z.infer<(typeof KINDS)[K]>;

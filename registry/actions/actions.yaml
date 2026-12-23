@@ -1,13 +1,22 @@
 # Default tier per action. An action kind that is not listed here is never allowed.
+# if_yes and if_no: what the owner is told will happen; {who} is the person or thing it is about.
 # contacts_person: the opt-out rule applies. service: which outside service carries it out.
 id: actions
 actions:
-  send_mail: { tier: act, contacts_person: true, service: mail }
+  send_mail:
+    { tier: act, contacts_person: true, service: mail, if_yes: "This exact mail goes to {who}, once.", if_no: "This mail is never sent. The agent hears your reason and may write a different one." }
   book_call: { tier: act_and_tell, contacts_person: true, service: calendar }
   update_pipeline: { tier: act, contacts_person: false, service: pipeline }
-  place_order: { tier: wait_for_owner, contacts_person: false, service: delivery }
-  loosen_rule: { tier: wait_for_owner, contacts_person: false, service: registry }
-  honor_quote: { tier: wait_for_owner, contacts_person: false, service: registry }
+  place_order:
+    { tier: wait_for_owner, contacts_person: false, service: delivery, if_yes: "One order for {who} goes to delivery, at the price shown.", if_no: "Nothing is ordered. The agent hears your reason and tells {who}." }
+  approve_template:
+    { tier: wait_for_owner, contacts_person: false, service: registry, if_yes: "This wording goes to the people waiting for it, and to later ones without asking again. Only the name, the company and the current price are filled in.", if_no: "This wording is never sent. The agent may propose another." }
+  change_product:
+    { tier: act, contacts_person: false, service: registry, if_yes: "The change applies to everyone at once. Unsent mails and orders with the old price are rejected.", if_no: "Nothing changes. If you wrote a price, mails that state a price keep waiting until you send it again." }
+  loosen_rule:
+    { tier: wait_for_owner, contacts_person: false, service: registry, if_yes: "{who} becomes less strict for everyone, at once.", if_no: "{who} stays as strict as it is." }
+  honor_quote:
+    { tier: wait_for_owner, contacts_person: false, service: registry, if_yes: "{who} keeps the old price. The order still comes to you for approval.", if_no: "{who} is told the new price, and nothing is ordered unless they agree to it." }
   ask_owner: { tier: act, contacts_person: false, service: approvals }
   request_approval: { tier: act, contacts_person: false, service: approvals }
   notify_owner: { tier: act, contacts_person: false, service: approvals }
