@@ -117,8 +117,11 @@ export class Engine {
         this.registry.put(event.session_id, r.kind, r.id, r.body, r.effectiveMs ?? event.virtual_ms, `event:${event.seq}`);
       for (const c of d.productChanges ?? []) this.changeProduct(event.session_id, c, event.virtual_ms, `event:${event.seq}`);
       if (d.productChanges?.length || d.registryChanges?.some((r) => r.kind === 'products')) this.outbox.rejectOutdated(event.session_id);
+      const answers = (d.approvals ?? []).map((a) => ({ ref: a.ref, answer: this.decide(event, a.ref, a.approve) }));
+      for (const { ref } of answers.filter((a) => a.answer === 'late'))
+        this.outbox.enqueue(event.session_id, { kind: 'notify_owner', subject: 'owner', step: `late/${event.event_key}/${ref}`, payload: { note: 'Your no came too late: after your yes this had already been sent, or at least tried, so I could not stop it.' } }, event.seq);
       const old = [
-        ...(d.approvals ?? []).filter((a) => this.decide(event, a.ref, a.approve) === 'old').map((a) => a.ref),
+        ...answers.filter((a) => a.answer === 'old').map((a) => a.ref),
         ...(d.failed ?? []).filter((f) => !this.events.resolveFailed(f.seq, f.retry)).map((f) => `event/${f.seq}`),
         ...(d.sends ?? []).filter((x) => !this.outbox.resolveFailed(x.seq, x.round, x.retry)).map((x) => `send/${x.seq}/${x.round}`),
       ];
@@ -134,7 +137,7 @@ export class Engine {
     this.registry.put(s, 'products', c.product_id, applyChange(this.registry.one(s, 'products', c.product_id, nowMs), c), nowMs, source);
   }
 
-  private decide(event: StoredEvent, ref: string, approve: boolean): 'approved' | 'declined' | 'old' {
+  private decide(event: StoredEvent, ref: string, approve: boolean): ReturnType<Outbox['decide']> {
     const s = event.session_id;
     const answer = this.outbox.decide(s, ref, approve, event);
     const asked = this.outbox.approval(s, ref);

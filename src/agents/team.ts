@@ -86,8 +86,9 @@ export function team(model: Model): (engine: Engine) => Handler {
         const row = engine.outbox.byKey(s, asked?.idem_key ?? str(body.ref) ?? '');
         if (!row) throw new Error(`decision about an unknown request ${String(body.ref)}`);
         const approve = body.approve === true;
-        // An answer about anything but the open request changes nothing; commit() tells the owner.
-        if (row.kind !== 'ask_owner' && asked?.state !== 'open') return { approvals: [{ ref: asked?.id ?? '', approve }] };
+        // An answer about anything but the open request changes nothing, except a no that still stops what a yes allowed; commit() tells the owner.
+        const takenBack = !approve && asked !== undefined && engine.outbox.canWithdraw(row, asked);
+        if (row.kind !== 'ask_owner' && asked?.state !== 'open' && !takenBack) return { approvals: [{ ref: asked?.id ?? '', approve }] };
         const a = JSON.parse(asked?.action ?? row.action) as Action;
         const comment = str(body.comment);
         const tell = (text: string): Rec[] => (crm.prospect(s, a.subject) ? [{ t: 'event', key: `answer/${event.event_key}`, body: { type: 'owner_answer', prospect_id: a.subject, text } }] : []);

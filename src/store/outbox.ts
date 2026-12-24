@@ -165,13 +165,20 @@ export class Outbox {
    * The owner's answer to one request. It counts once, and only for the exact draft and rules that request showed.
    * 'old' means it changed nothing; if the action still needs an answer, a new request has gone out.
    */
-  decide(sessionId: string, approvalId: string, approve: boolean, by: Pick<StoredEvent, 'seq' | 'origin' | 'body'>): 'approved' | 'declined' | 'old' {
+  decide(sessionId: string, approvalId: string, approve: boolean, by: Pick<StoredEvent, 'seq' | 'origin' | 'body'>): 'approved' | 'declined' | 'old' | 'late' {
     // An answer counts only if the owner's own decision about this very request carried it.
     if (approve ? !gaveYes(by.origin, by.body, approvalId) : by.origin !== 'external' || by.body.type !== 'owner_decision') return 'old';
     const asked = this.approval(sessionId, approvalId);
-    if (asked?.state !== 'open') return 'old';
+    if (!asked) return 'old';
     const row = this.byKey(sessionId, asked.idem_key)!;
     const a = JSON.parse(row.action) as Action;
+    if (!approve && row.approval_id === asked.id) {
+      if (!this.canWithdraw(row, asked)) return 'late';
+      this.db.prepare("UPDATE approval SET state='withdrawn', reason=? WHERE id=?").run(`taken back in event ${by.seq}`, asked.id);
+      this.decline(row, a);
+      return 'declined';
+    }
+    if (asked.state !== 'open') return 'old';
     const now = this.virtualNow(sessionId);
     if (row.state !== 'held' || row.action_hash !== asked.action_hash) {
       this.voidRequests(row);
@@ -188,13 +195,20 @@ export class Outbox {
     const answer = approve ? 'approved' : 'declined';
     this.db.prepare('UPDATE approval SET state=?, decided_event=?, decided_ms=? WHERE id=?').run(answer, by.seq, now, asked.id);
     if (approve) this.db.prepare("UPDATE outbox SET state='ready', approval_id=? WHERE seq=?").run(asked.id, row.seq);
-    else {
-      this.db.prepare("UPDATE outbox SET state='declined' WHERE seq=?").run(row.seq);
-      const { fallback, ...rest } = a;
-      // Same key as the refused mail, so at most one of the two is ever sent.
-      if (fallback) this.enqueue(sessionId, { ...rest, payload: { ...a.payload, body: fallback.body }, draft: fallback.draft, quotes: fallback.quotes }, row.source_event);
-    }
+    else this.decline(row, a);
     return answer;
+  }
+
+  /** True while an approved action has not started, or certainly failed: then the owner can still take the yes back. */
+  canWithdraw(row: OutboxRow, asked: Approval): boolean {
+    return row.state === 'ready' && row.approval_id === asked.id;
+  }
+
+  private decline(row: OutboxRow, a: Action): void {
+    this.db.prepare("UPDATE outbox SET state='declined', approval_id=NULL WHERE seq=?").run(row.seq);
+    const { fallback, ...rest } = a;
+    // Same key as the refused mail, so at most one of the two is ever sent.
+    if (fallback) this.enqueue(row.session_id, { ...rest, payload: { ...a.payload, body: fallback.body }, draft: fallback.draft, quotes: fallback.quotes }, row.source_event);
   }
 
   /** Mails waiting for a template the owner has now decided about. After a yes they meet the gate again. Returns who they were for. Call inside a transaction. */
@@ -261,6 +275,9 @@ export class Outbox {
              WHERE o.state='ready' AND o.next_at<=? AND s.state='running'
                AND (o.kind IN (${OWNER_KINDS.map((k) => `'${k}'`).join(',')}) OR NOT EXISTS (
                  SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND (e.hold='*' OR e.hold=o.contact_hash)))
+               AND NOT EXISTS ( -- the owner's no is in, but not handled yet
+                 SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND json_extract(e.body,'$.ref')=o.approval_id
+                   AND json_extract(e.body,'$.type')='owner_decision' AND json_extract(e.body,'$.approve')=0)
              ORDER BY o.seq LIMIT 1`,
           )
           .get(now) as OutboxRow | undefined;

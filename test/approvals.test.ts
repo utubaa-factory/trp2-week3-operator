@@ -93,6 +93,27 @@ describe('the last check before a send reads the saved approval', () => {
 });
 
 describe('something else arrives while an approved action waits', () => {
+  it('an owner who takes the yes back is obeyed', async () => {
+    const w = await asked();
+    w.yes(); w.no(); await w.drain();
+    nothingSent(w);
+    expect(w.state()).toBe('withdrawn');
+    expect(w.row().state).toBe('declined');
+  });
+  it('a no that is stored but not handled yet already holds the send', async () => {
+    const w = await asked();
+    w.yes(); await w.decideOnly();
+    w.no();
+    w.engine.db.exec("UPDATE event SET next_at=9e15 WHERE state='pending'"); // stuck, for example behind a model without capacity
+    await w.drain();
+    nothingSent(w);
+  });
+  it('a no after the mail went out says so', async () => {
+    const w = await asked();
+    w.yes(); await w.drain(); w.no(); await w.drain();
+    expect(w.mails()).toHaveLength(1);
+    expect(w.notes()).toContain('too late');
+  });
   it('an opt-out blocks an approved mail, and the owner hears why', async () => {
     const w = await asked();
     w.yes(); w.later({ type: 'mail_received', from: 'hana@fernway.test', body: 'Please unsubscribe me.' }, 10, contactHash('hana@fernway.test')); await w.drain();
