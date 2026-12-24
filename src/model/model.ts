@@ -75,7 +75,7 @@ export class FreeTierRouter implements Model {
       const p = table.providers[m.provider]!;
       const api_key = this.env[p.key_env];
       if (!api_key) continue;
-      const wait = this.wait(id, m, need);
+      const wait = this.wait(id, m, need + (m.thinking_tokens ?? 0));
       if (wait > 0) {
         soonest = Math.min(soonest, wait);
         continue;

@@ -8,9 +8,11 @@ providers:
   gemini: { base_url: "https://generativelanguage.googleapis.com/v1beta/openai/", key_env: GEMINI_API_KEY, foreign_call_signature: context_engineering_is_the_way_to_go }
   groq: { base_url: "https://api.groq.com/openai/v1", key_env: GROQ_API_KEY }
   openrouter: { base_url: "https://openrouter.ai/api/v1", key_env: OPENROUTER_API_KEY }
+# Gemini 4 and 3 always think first, and that counts against the reply limit: on 23 Dec 2026 it used all 2,000 tokens and
+# never reached its tool call. thinking_tokens is extra room for it; low effort also keeps replies inside our timeout.
 models:
-  gemini-pro: { provider: gemini, model: gemini-4-hydrogen, rpm: 5, rpd: 100, usd_in: 1.5, usd_out: 7.5 }
-  gemini-flash: { provider: gemini, model: gemini-3.8-flash, rpm: 8, rpd: 200, usd_in: 0.75, usd_out: 3.75 }
+  gemini-pro: { provider: gemini, model: gemini-4-hydrogen, rpm: 5, rpd: 100, reasoning_effort: low, thinking_tokens: 4000, usd_in: 1.5, usd_out: 7.5 }
+  gemini-flash: { provider: gemini, model: gemini-3.8-flash, rpm: 8, rpd: 200, reasoning_effort: low, thinking_tokens: 4000, usd_in: 0.75, usd_out: 3.75 }
   groq-oss: { provider: groq, model: openai/gpt-oss-120b, rpm: 10, rpd: 100, tpm: 8000, usd_in: 0.09, usd_out: 0.36 }
   groq-qwen: { provider: groq, model: qwen/qwen3.8-27b, rpm: 10, rpd: 100, tpm: 8000, usd_in: 0.06, usd_out: 1.96 }
   or-glm: { provider: openrouter, model: "z-ai/glm-5.3:free", rpm: 10, rpd: 50, usd_in: 0.0774, usd_out: 1.554 }
