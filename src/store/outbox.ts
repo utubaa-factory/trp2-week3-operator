@@ -17,6 +17,14 @@ export type Claimed = { row: OutboxRow; action: Action; service: string };
 /** Messages to the owner. They never wait for approval themselves, and a pending owner instruction does not hold them back. */
 export const OWNER_KINDS = ['ask_owner', 'request_approval', 'notify_owner'];
 
+/** Nothing that has arrived but is not handled yet speaks against sending `o` now. */
+const FREE = `(o.kind IN (${OWNER_KINDS.map((k) => `'${k}'`).join(',')}) OR NOT EXISTS (
+    SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND (e.hold='*' OR e.hold=o.contact_hash
+      OR (e.hold IS NOT NULL AND e.lane=(SELECT p.email FROM prospect p WHERE p.session_id=o.session_id AND p.id=json_extract(o.action,'$.subject'))))))
+  AND NOT EXISTS ( -- the owner's no is in, but not handled yet
+    SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND json_extract(e.body,'$.ref')=o.approval_id
+      AND json_extract(e.body,'$.type')='owner_decision' AND json_extract(e.body,'$.approve')=0)`;
+
 /** Kept in `result` when the owner chose not to try a stuck send again. */
 const LEFT = '"left by the owner"';
 
@@ -273,12 +281,7 @@ export class Outbox {
           .prepare(
             `SELECT o.* FROM outbox o JOIN session s ON s.id=o.session_id
              WHERE o.state='ready' AND o.next_at<=? AND s.state='running'
-               AND (o.kind IN (${OWNER_KINDS.map((k) => `'${k}'`).join(',')}) OR NOT EXISTS (
-                 SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND (e.hold='*' OR e.hold=o.contact_hash
-                   OR (e.hold IS NOT NULL AND e.lane=(SELECT p.email FROM prospect p WHERE p.session_id=o.session_id AND p.id=json_extract(o.action,'$.subject'))))))
-               AND NOT EXISTS ( -- the owner's no is in, but not handled yet
-                 SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND json_extract(e.body,'$.ref')=o.approval_id
-                   AND json_extract(e.body,'$.type')='owner_decision' AND json_extract(e.body,'$.approve')=0)
+               AND ${FREE}
              ORDER BY o.seq LIMIT 1`,
           )
           .get(now) as OutboxRow | undefined;
@@ -297,6 +300,17 @@ export class Outbox {
         if (state === 'ready') return { row: this.get(row.seq)!, action, service: v.service! };
       }
     });
+  }
+
+  /** The last check again, for a send already taken: connecting takes time, and a stop, an opt-out or a no may have come meanwhile. */
+  stillAllowed(seq: number): boolean {
+    const row = this.db.prepare(`SELECT o.* FROM outbox o JOIN session s ON s.id=o.session_id WHERE o.seq=? AND o.state='sending' AND s.state='running' AND ${FREE}`).get(seq) as OutboxRow | undefined;
+    if (!row) return false;
+    const action = JSON.parse(row.action) as Action;
+    const now = this.virtualNow(row.session_id);
+    if (this.gate.outdated(row.session_id, action, now)) return false;
+    const v = this.gate.check(row.session_id, action, now);
+    return v.tier !== 'never' && (v.tier !== 'wait_for_owner' || this.approvalProblem(row, action, v.policyHash) === null);
   }
 
   done(seq: number, result: unknown): void {

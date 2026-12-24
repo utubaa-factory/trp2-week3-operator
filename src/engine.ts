@@ -42,7 +42,8 @@ export class Deferred extends Error {
 }
 
 export type Service = {
-  send(input: { sessionId: string; idemKey: string; action: ActionInput; signal: AbortSignal }): Promise<unknown>;
+  /** `still` repeats the last check. A service that has to connect first asks it right before the request leaves, and throws NotSent on a no. */
+  send(input: { sessionId: string; idemKey: string; action: ActionInput; signal: AbortSignal; still: () => boolean }): Promise<unknown>;
   /** True only if the service itself recognises a repeated idemKey. */
   idempotent: boolean;
   /** The same, when it depends on the run and the kind of action. */
@@ -258,7 +259,7 @@ export class Engine {
       const input = { sessionId: c.row.session_id, idemKey: c.row.idem_key, action: c.action };
       // An earlier attempt may have landed since we last looked, so look once more before repeating it.
       const landed = c.row.uncertain_at !== null && !canRepeat(service, c.row) && service.find ? await service.find(input) : null;
-      this.outbox.done(c.row.seq, landed ?? (await service.send({ ...input, signal })));
+      this.outbox.done(c.row.seq, landed ?? (await service.send({ ...input, signal, still: () => this.outbox.stillAllowed(c.row.seq) })));
     } catch (e) {
       if (e instanceof NotSent) this.tryLater(c.row, text(e));
       else if (e instanceof Refused) this.giveUp(c.row, text(e));

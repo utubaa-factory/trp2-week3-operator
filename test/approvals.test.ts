@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NotSent } from '../src/engine.ts';
+import { NotSent, type Engine } from '../src/engine.ts';
 import { contactHash } from '../src/policy/gate.ts';
 import type { Product } from '../src/registry/schemas.ts';
 import { openDb } from '../src/store/db.ts';
@@ -146,6 +146,18 @@ describe('something else arrives while an approved action waits', () => {
     w.yes(); await w.decideOnly();
     w.engine.sessions.stop(S, 'kill switch'); await w.drain();
     nothingSent(w);
+  });
+  it('is noticed even between the check and the call', async () => {
+    let engine!: Engine; let sent = 0; let first = true;
+    const m = { idempotent: false, send: async ({ still }: { still: () => boolean }) => {
+      if (first) { first = false; engine.events.ingest(S, 'stop-mail', { type: 'mail_received', from: 'hana@fernway.test', body: 'unsubscribe' }, 1, { hold: contactHash('hana@fernway.test') }); }
+      if (!still()) throw new NotSent('something changed');
+      sent++; return {}; } };
+    engine = setup({ services: { mail: m as never } }).engine;
+    engine.outbox.enqueue(S, mail(), null);
+    await engine.drain();
+    expect(sent).toBe(0);
+    expect(engine.counts(S).outbox).toEqual({ ready: 1 });
   });
 });
 

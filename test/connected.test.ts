@@ -6,6 +6,7 @@ import { Engine } from '../src/engine.ts';
 import { operatorTools } from '../src/frontdoor/contract.ts';
 import { KINDS, toEvent } from '../src/frontdoor/events.ts';
 import type { Model } from '../src/model/model.ts';
+import { contactHash } from '../src/policy/gate.ts';
 import { openDb } from '../src/store/db.ts';
 import { matchTools, type WorldTool } from '../src/world/match.ts';
 import { samplesOf } from '../src/world/samples.ts';
@@ -126,6 +127,22 @@ describe('using the tools', () => {
     expect(c.w.of('delivery_place_order')).toEqual([{ contact_id: 'p-hana', product_id: 'delivery-harness' }]);
     await c.deliver('e3', 'delivery.updated', { order_id: 'o-77', status: 'delivered' }); // names no person
     expect(c.engine.crm.prospect('r1', 'p-hana')!.stage).toBe('delivered');
+  });
+  it('does not send to someone who opts out while we connect', async () => {
+    const c = await connect(usual());
+    const inner = c.world as unknown as { client: (id: string) => Promise<unknown>; call: (id: string, name: string, ...rest: unknown[]) => Promise<unknown> };
+    const [client, call] = [inner.client.bind(c.world), inner.call.bind(c.world)];
+    let mailing = false;
+    let arrived = 0;
+    inner.call = (id, name, ...rest) => { mailing = name === 'mail_send'; return call(id, name, ...rest); };
+    inner.client = async (id) => {
+      if (mailing && !arrived++) c.engine.events.ingest('r1', 'opt-out', { type: 'mail_received', from: 'hana@fernway.test', body: 'Please unsubscribe me.' }, null, { hold: contactHash('hana@fernway.test') });
+      return client(id);
+    };
+    await c.asks(); // the answer passed every check and is on its way
+    await expect.poll(() => c.engine.busy('r1')).toBe(false);
+    expect(arrived).toBeGreaterThan(0); // it did come in that moment
+    expect(c.w.of('mail_send')).toEqual([]);
   });
   it('tries again after an outage, and does not repeat a send that may have landed', async () => {
     let n = 0;

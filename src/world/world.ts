@@ -151,7 +151,7 @@ export class World {
     return Object.fromEntries(['mail', 'calendar', 'pipeline', 'delivery', 'approvals'].map((n) => [n, service]));
   }
 
-  private async send({ sessionId: id, idemKey, action, signal }: SendInput): Promise<unknown> {
+  private async send({ sessionId: id, idemKey, action, signal, still }: SendInput): Promise<unknown> {
     const a = action as Action;
     const w = this.needs(id);
     const need = w.actions[a.kind] ?? '';
@@ -161,7 +161,7 @@ export class World {
     const args = fill(fit, schema, this.facts(id, idemKey, a));
     const bad = this.invalid(schema, args);
     if (bad) throw new (w.needs[need]!.optional ? NoTool : Refused)(`${fit.tool} would not accept this: ${bad}`);
-    const result = await this.call(id, fit.tool, args, signal);
+    const result = await this.call(id, fit.tool, args, signal, still);
     const error = errorOf(result);
     if (error) {
       if (w.retryable.some((x) => error.toLowerCase().includes(x))) throw new NotSent(error);
@@ -249,11 +249,12 @@ export class World {
     try { return await request; } catch (e) { this.clients.delete(id); throw e; }
   }
 
-  private async call(id: string, name: string, args: Json, signal?: AbortSignal): Promise<unknown> {
+  private async call(id: string, name: string, args: Json, signal?: AbortSignal, still: () => boolean = () => true): Promise<unknown> {
     let client: Client;
     try { client = await this.client(id); } catch (e) { throw new NotSent(`no connection to the world: ${text(e)}`); }
     // Connecting takes time; a stop may have come meanwhile.
     if (!this.open_(id)) throw new NotSent('the run has ended or its token has expired');
+    if (!still()) throw new NotSent('something arrived while connecting that has to be handled first');
     try {
       // Not client.callTool: that can fail on a tool's answer after the tool has done its work.
       return await this.ask(id, client.request({ method: 'tools/call', params: { name, arguments: args } }, CallToolResultSchema, { timeout: CALL_MS, ...(signal ? { signal } : {}) }));

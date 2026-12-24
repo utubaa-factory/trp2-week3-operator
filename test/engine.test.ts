@@ -104,7 +104,7 @@ describe('sending', () => {
       a.engine.events.claim(1_000);
       a.engine.outbox.enqueue(S, mail(), null);
       const c = a.engine.outbox.claim(1_000)!;
-      await m.service.send({ sessionId: S, idemKey: c.row.idem_key, action: c.action, signal: AbortSignal.timeout(1000) });
+      await m.service.send({ sessionId: S, idemKey: c.row.idem_key, action: c.action, signal: AbortSignal.timeout(1000), still: () => true });
       a.engine.db.close(); // the process dies here
       const b = setup({ path, services: { mail: m.service }, handler: () => async () => ({}) });
       await b.engine.drain();
