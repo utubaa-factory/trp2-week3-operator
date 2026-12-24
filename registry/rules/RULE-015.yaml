@@ -1,0 +1,9 @@
+id: RULE-015
+text: Send one person at most 2 follow-ups in 7 days. A follow-up is a mail to someone who has not written since our last one. Customers who agreed to a pilot still get news about it.
+when:
+  all:
+    - { fact: kind, operator: equal, value: send_mail }
+    - { fact: prospect_stage, operator: notIn, value: [pilot_agreed, pilot_ordered, delivered] }
+    - { fact: follow_ups_last_7d, operator: greaterThan, value: 2 }
+tier: never
+locked: true

@@ -95,10 +95,10 @@ export class Outbox {
     return this.db.prepare('SELECT * FROM outbox WHERE session_id=? AND idem_key=?').get(sessionId, idemKey) as OutboxRow | undefined;
   }
 
-  preview(sessionId: string, input: ActionInput): Verdict {
+  preview(sessionId: string, input: ActionInput, answering = false): Verdict {
     const action = Action.parse(input);
     if (this.gate.outdated(sessionId, action, this.virtualNow(sessionId))) return { tier: 'never', reasons: ['this states a price that is no longer in force'], policyHash: '', service: null };
-    return this.gate.check(sessionId, Action.parse(input), this.virtualNow(sessionId));
+    return this.gate.check(sessionId, Action.parse(input), this.virtualNow(sessionId), answering);
   }
 
   approval(sessionId: string, id: string): Approval | undefined {

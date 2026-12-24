@@ -25,7 +25,8 @@ const refuse = (message: string): ToolOutcome => ({ ok: false, message: `refused
 
 /** The pre-tool hook: every side effect meets the gate here, and again when it is sent. */
 function act(ctx: RunContext, action: ActionInput): ToolOutcome {
-  const v = ctx.engine.outbox.preview(ctx.event.session_id, action);
+  // Their mail is stored together with our answer, so this early check has to be told about it.
+  const v = ctx.engine.outbox.preview(ctx.event.session_id, action, ctx.event.body.type === 'mail_received');
   if (v.tier === 'never') return refuse(v.reasons.join('; '));
   return { ok: true, message: v.tier === 'wait_for_owner' ? `waiting for the owner: ${v.reasons.join('; ')}` : 'queued', effect: { actions: [action] } };
 }

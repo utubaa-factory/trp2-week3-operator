@@ -121,7 +121,26 @@ export class Gate {
     return row.n;
   }
 
-  check(sessionId: string, action: Action, nowMs: number): Verdict {
+  /**
+   * Follow-ups to the same person in the last 7 days, this mail included; 0 if they have written since our last mail.
+   * It goes by who wrote last, not by which agent or trigger asked, so there is no other way round it.
+   */
+  private followUps(sessionId: string, a: Action, nowMs: number): number {
+    const mails = this.db
+      .prepare(
+        `SELECT o.source_event src, e.virtual_ms at FROM outbox o JOIN event e ON e.seq=o.source_event
+         WHERE o.session_id=? AND o.contact_hash=? AND o.kind='send_mail' AND o.state NOT IN ('blocked','stale','declined','dead')
+           AND o.seq < COALESCE((SELECT seq FROM outbox WHERE session_id=? AND idem_key=?), 9e15) ORDER BY o.source_event, o.seq`,
+      )
+      .all(sessionId, contactHash(a.to!), sessionId, idemKeyOf(sessionId, a)) as { src: number; at: number }[];
+    const heard = (this.db.prepare('SELECT event_seq n FROM inbound WHERE session_id=? AND subject=?').all(sessionId, a.subject) as { n: number }[]).map((r) => r.n);
+    const last = mails.at(-1);
+    if (!last || heard.some((n) => n > last.src)) return 0;
+    const unanswered = mails.filter((m, i) => i > 0 && m.at > nowMs - 7 * 86_400_000 && !heard.some((n) => n > mails[i - 1]!.src && n <= m.src));
+    return unanswered.length + 1;
+  }
+
+  check(sessionId: string, action: Action, nowMs: number, answering = false): Verdict {
     const products = this.registry.current(sessionId, 'products', nowMs);
     const rules = this.registry.current(sessionId, 'rules', nowMs);
     const defs = this.registry.current(sessionId, 'actions', nowMs);
@@ -150,6 +169,7 @@ export class Gate {
       unclear: action.payload.unclear === true,
       contacts_person: def.contacts_person,
       contacts_last_24h: def.contacts_person ? this.recentContacts(sessionId, action, nowMs) : 0,
+      follow_ups_last_7d: action.kind === 'send_mail' && action.to && !answering ? this.followUps(sessionId, action, nowMs) : 0,
       recipient_opted_out:
         action.to !== undefined &&
         this.db.prepare('SELECT 1 FROM opt_out WHERE session_id=? AND contact_hash=?').get(sessionId, contactHash(action.to)) !== undefined,

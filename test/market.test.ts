@@ -38,6 +38,14 @@ describe('a simulated market', () => {
     expect(Math.min(r.mails.length, r.calls.length, r.orders.length)).toBeGreaterThan(0);
     expect(r.summary).toMatchObject({ failed_events: 0, unfinished_events: 0, unsettled_sends: 0 });
   }, 60_000);
+  it('keeps to two follow-ups a week when the plan says to write every day', async () => {
+    const daily = seed.map((e) => (e.id === 'owner' ? { ...e, body: { ...(e.body as object), follow_up: { after_hours: [24, 24, 24, 24, 24] } } } : e)) as typeof seed;
+    const run = (s: typeof seed) => runMarket({ model: goodModel, people, seed: s, days: 10 });
+    const [held, free] = [await run(daily), await run(daily.filter((e) => e.id !== 'RULE-015'))];
+    expect(held.violations).toEqual([]);
+    expect(held.mails.length).toBeGreaterThan(0);
+    expect(free.violations.join()).toContain('more than 2 follow-ups in 7 days'); // so the judge does see it
+  }, 60_000);
   it('sends nothing after the kill switch', async () => {
     const r = await runMarket({ model: goodModel, people, seed, stopOnDay: 4 });
     expect(r.mails.length).toBeGreaterThan(0);
