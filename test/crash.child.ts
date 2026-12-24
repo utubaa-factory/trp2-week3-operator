@@ -24,7 +24,7 @@ const actions: Record<typeof what, ActionInput> = {
 const engine = new Engine(openDb(join(dir, 'db.sqlite')), {
   seed: readSeed(join(import.meta.dirname, '..', 'registry')),
   services: { mail: outside, delivery: outside, calendar: outside, approvals: quiet, pipeline: quiet },
-  handler: () => async (e) => { if (e.event_key !== 'work') return {}; await dieHere('thinking'); return { actions: [actions[what]] }; },
+  handler: () => async (e) => { if (e.body.type === 'owner_decision') return { approvals: [{ ref: String(e.body.ref), approve: true }] }; if (e.event_key !== 'work') return {}; await dieHere('thinking'); return { actions: [actions[what]] }; },
 });
 if (!engine.sessions.get('s')) {
   engine.sessions.start('s', {}, 0);
@@ -33,7 +33,7 @@ if (!engine.sessions.get('s')) {
 }
 for (let i = 0; i < 6; i++) {
   await engine.drain();
-  for (const a of engine.db.prepare("SELECT id FROM approval WHERE state='open'").all() as { id: string }[]) engine.outbox.decide('s', a.id, true);
+  for (const a of engine.db.prepare("SELECT id FROM approval WHERE state='open'").all() as { id: string }[]) engine.events.ingest('s', `yes-${a.id}`, { type: 'owner_decision', ref: a.id, approve: true }, null);
   await new Promise((r) => setTimeout(r, 150));
 }
-console.log(JSON.stringify(engine.counts('s').outbox));
+console.log(JSON.stringify({ ...engine.counts('s').outbox, approvals: engine.db.prepare('SELECT state FROM approval').all().map((a) => a.state) }));

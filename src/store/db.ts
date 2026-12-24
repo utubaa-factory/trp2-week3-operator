@@ -150,6 +150,23 @@ CREATE TABLE world_ref (
 ) STRICT;
 PRAGMA user_version = 7;`;
 
+/** An approval says which owner decision gave it, when, and whether it was used. The action only points at it; it keeps no copy of the yes. */
+const TO_V8 = `ALTER TABLE approval RENAME TO approval_v7; DROP INDEX approval_action;
+CREATE TABLE approval (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES session(id), idem_key TEXT NOT NULL,
+  action TEXT NOT NULL, action_hash TEXT NOT NULL, policy_hash TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','approved','used','withdrawn','declined','void')),
+  decided_event INTEGER REFERENCES event(seq), decided_ms INTEGER, used_ms INTEGER, reason TEXT
+) STRICT;
+INSERT INTO approval (id,session_id,idem_key,action,action_hash,policy_hash,state) SELECT id,session_id,idem_key,action,action_hash,policy_hash,state FROM approval_v7;
+DROP TABLE approval_v7; CREATE INDEX approval_action ON approval(session_id, idem_key, state);
+ALTER TABLE outbox ADD COLUMN approval_id TEXT;
+UPDATE outbox SET approval_id=(SELECT a.id FROM approval a WHERE a.session_id=outbox.session_id AND a.idem_key=outbox.idem_key AND a.state='approved' AND a.action_hash=outbox.approved_action_hash AND a.policy_hash=outbox.approved_policy_hash) WHERE approved_action_hash IS NOT NULL;
+UPDATE approval SET state='used' WHERE state='approved' AND EXISTS (SELECT 1 FROM outbox o WHERE o.approval_id=approval.id AND o.state IN ('done','sending','uncertain'));
+ALTER TABLE outbox DROP COLUMN approved_action_hash; ALTER TABLE outbox DROP COLUMN approved_policy_hash;
+PRAGMA user_version = 8;`;
+
 const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
 const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
 INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
@@ -161,14 +178,15 @@ export function openDb(path: string): Db {
   // FULL: an acknowledged event must survive a power loss, not only a process crash.
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5 + TO_V6 + TO_V7));
-  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7));
-  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7));
-  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5 + TO_V6 + TO_V7));
-  else if (version === 4) tx(db, () => db.exec(TO_V5 + TO_V6 + TO_V7));
-  else if (version === 5) tx(db, () => db.exec(TO_V6 + TO_V7));
-  else if (version === 6) tx(db, () => db.exec(TO_V7));
-  else if (version !== 7) throw new Error(`database schema version ${version} is not supported`);
+  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8));
+  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8));
+  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8));
+  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8));
+  else if (version === 4) tx(db, () => db.exec(TO_V5 + TO_V6 + TO_V7 + TO_V8));
+  else if (version === 5) tx(db, () => db.exec(TO_V6 + TO_V7 + TO_V8));
+  else if (version === 6) tx(db, () => db.exec(TO_V7 + TO_V8));
+  else if (version === 7) tx(db, () => db.exec(TO_V8));
+  else if (version !== 8) throw new Error(`database schema version ${version} is not supported`);
   return db;
 }
 

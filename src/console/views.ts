@@ -141,7 +141,7 @@ export function approvals(db: DatabaseSync) {
     ).map((r) => {
       const a = parse<Action>(r.action);
       return {
-        id: r.id, kind: a.kind, state: r.state, at: r.at, person: names.get(a.subject) ?? null,
+        id: r.id, kind: a.kind, state: ({ used: 'approved', withdrawn: 'declined' } as Record<string, string>)[String(r.state)] ?? r.state, // what the owner said at: r.at, person: names.get(a.subject) ?? null,
         subject: a.payload.subject ?? null, body: String(a.payload.body ?? a.payload.request ?? ''),
         their_words: a.payload.their_words ?? null,
         prices: (a.quotes ?? []).map((q) => ({ amount: q.amount, terms: q.terms })),

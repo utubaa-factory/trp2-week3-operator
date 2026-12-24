@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { team } from '../src/agents/team.ts';
 import { NotSent, Refused, type Service } from '../src/engine.ts';
 import type { ActionInput } from '../src/policy/gate.ts';
-import { mail, openRequest, S, setup } from './helpers.ts';
+import { mail, openRequest, S, setup, ownerDecides } from './helpers.ts';
 
 type Mode = 'ok' | 'refuse' | 'down' | 'lost';
 /** `lost`: the mail is delivered but the answer never comes back. */
@@ -148,7 +148,7 @@ describe('a send that may have happened', () => {
   it('keeps an approved order approved for the retry, and places it once', async () => {
     const w = shop({ mode: 'refuse' });
     const o = w.engine.outbox.enqueue(S, { kind: 'place_order', subject: 'hana', step: 'order/x', product_id: 'delivery-harness', payload: { request: 'Routes' } }, null);
-    w.engine.outbox.decide(S, openRequest(w.engine, o.idem_key), true);
+    ownerDecides(w.engine, openRequest(w.engine, o.idem_key), true);
     await w.settle();
     w.net.mode = 'ok';
     await w.answer(w.questions()[0]!.key, true);

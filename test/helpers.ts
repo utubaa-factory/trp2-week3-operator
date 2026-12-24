@@ -40,3 +40,14 @@ export function setup(o: Partial<EngineOptions> & { path?: string } = {}) {
   if (!engine.sessions.get(S)) engine.sessions.start(S, {}, 0);
   return { engine, clock };
 }
+
+/** The owner's own answer: stored as their decision, then applied. */
+export function ownerDecides(engine: Engine, ref: string, approve: boolean, session = S): string {
+  const key = `decision-${ref}-${approve}-${(engine.db.prepare('SELECT COUNT(*) n FROM event').get() as { n: number }).n}`;
+  const body = { type: 'owner_decision', ref, approve };
+  engine.events.ingest(session, key, body, null);
+  const { seq } = engine.db.prepare('SELECT seq FROM event WHERE event_key=?').get(key) as { seq: number };
+  const answer = engine.outbox.decide(session, ref, approve, { seq, origin: 'external', body });
+  engine.events.done(seq);
+  return answer;
+}

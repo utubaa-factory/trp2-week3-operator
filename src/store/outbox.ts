@@ -3,13 +3,13 @@ import { Action, contactHash, idemKeyOf, type ActionInput, type Gate, type Verdi
 import type { Explanation } from '../policy/explain.ts';
 import type { Quote } from '../policy/prices.ts';
 import { tx, type Db } from './db.ts';
-import { backoff, type Retry } from './events.ts';
+import { backoff, type Retry, type StoredEvent } from './events.ts';
 
 export type OutboxState = 'ready' | 'sending' | 'done' | 'held' | 'declined' | 'blocked' | 'uncertain' | 'dead' | 'stale';
-export type Approval = { id: string; idem_key: string; action: string; action_hash: string; policy_hash: string; state: 'open' | 'approved' | 'declined' | 'void' };
+export type Approval = { id: string; idem_key: string; action: string; action_hash: string; policy_hash: string; state: 'open' | 'approved' | 'used' | 'withdrawn' | 'declined' | 'void'; decided_event: number | null; decided_ms: number | null };
 export type OutboxRow = {
   seq: number; session_id: string; idem_key: string; kind: string; action: string; action_hash: string; state: OutboxState;
-  tier: string; reasons: string; policy_hash: string; registry_version: string | null; approved_action_hash: string | null; approved_policy_hash: string | null;
+  tier: string; reasons: string; policy_hash: string; registry_version: string | null; approval_id: string | null;
   attempts: number; next_at: number; uncertain_at: number | null; source_event: number | null; result: string | null; error: string | null;
 };
 export type Claimed = { row: OutboxRow; action: Action; service: string };
@@ -19,6 +19,10 @@ export const OWNER_KINDS = ['ask_owner', 'request_approval', 'notify_owner'];
 
 /** Kept in `result` when the owner chose not to try a stuck send again. */
 const LEFT = '"left by the owner"';
+
+/** Is this the owner's own yes to this very request? Only a signed approval.decided call becomes an external owner_decision (frontdoor/events.ts); a mail never does. */
+const gaveYes = (origin: string, body: Record<string, unknown>, approvalId: string): boolean =>
+  origin === 'external' && body.type === 'owner_decision' && body.ref === approvalId && body.approve === true;
 
 const stateFor = (v: Verdict): OutboxState => (v.tier === 'never' ? 'blocked' : v.tier === 'wait_for_owner' ? 'held' : 'ready');
 
@@ -54,7 +58,7 @@ export class Outbox {
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT (session_id, idem_key) DO UPDATE SET action=excluded.action, action_hash=excluded.action_hash, state=excluded.state,
            tier=excluded.tier, reasons=excluded.reasons, policy_hash=excluded.policy_hash, contact_hash=excluded.contact_hash, source_event=excluded.source_event,
-           registry_version=excluded.registry_version, approved_action_hash=NULL, approved_policy_hash=NULL, attempts=0, next_at=0, error=NULL, result=NULL
+           registry_version=excluded.registry_version, approval_id=NULL, attempts=0, next_at=0, error=NULL, result=NULL
          WHERE outbox.state IN ('blocked','stale') OR (outbox.state='declined' AND outbox.action_hash<>excluded.action_hash)`,
       )
       .run(sessionId, key, action.kind, JSON.stringify(action), sha256(action), stateFor(v), v.tier, JSON.stringify(v.reasons), v.policyHash, action.to ? contactHash(action.to) : null, sourceEvent, this.gate.prices.versions(sessionId, this.virtualNow(sessionId)));
@@ -74,6 +78,7 @@ export class Outbox {
     for (const o of older) {
       if (row.state === 'held' && o.state === 'ready') continue;
       this.voidRequests(o);
+      if (o.state === 'ready') this.refuse(o, 'a newer mail to the same person replaced it');
       this.db.prepare("UPDATE outbox SET state='stale', error='replaced by a newer mail' WHERE seq=?").run(o.seq);
     }
   }
@@ -131,11 +136,36 @@ export class Outbox {
     this.db.prepare("UPDATE approval SET state='void' WHERE session_id=? AND idem_key=? AND state='open'").run(row.session_id, row.idem_key);
   }
 
+  /** Why the saved approval does not allow this action now, or null if it does. Only the record counts: neither the event that woke us nor anything on the action itself. */
+  private approvalProblem(row: OutboxRow, action: Action, policyHash: string): string | null {
+    const a = row.approval_id === null ? undefined : this.approval(row.session_id, row.approval_id);
+    if (!a) return 'there is no approval on record for it';
+    // 'used' is fine only for the action that used it: this is then a retry under the same key.
+    if (a.state !== 'approved' && a.state !== 'used') return `the approval on record is ${a.state}`;
+    if (a.idem_key !== row.idem_key) return 'the approval on record is for something else';
+    const e = this.db.prepare('SELECT body, origin FROM event WHERE seq=? AND session_id=?').get(a.decided_event, row.session_id) as { body: string; origin: string } | undefined;
+    if (!e || !gaveYes(e.origin, JSON.parse(e.body) as Record<string, unknown>, a.id)) return 'the record does not show that you gave it';
+    if (a.action_hash !== sha256(action) || a.action_hash !== sha256(JSON.parse(a.action))) return 'it changed after your yes';
+    if (a.policy_hash !== policyHash) return 'the rules, products or prices changed after your yes';
+    return null;
+  }
+
+  /** An approved action that will not go out as approved: the approval ends here, and the owner hears why. Call inside a transaction. */
+  private refuse(row: OutboxRow, why: string, next = ''): void {
+    if (row.approval_id === null) return;
+    const a = JSON.parse(row.action) as Action;
+    this.db.prepare("UPDATE approval SET state='void', reason=? WHERE id=?").run(why, row.approval_id);
+    this.db.prepare('UPDATE outbox SET approval_id=NULL, error=? WHERE seq=?').run(why, row.seq);
+    this.enqueue(row.session_id, { kind: 'notify_owner', subject: a.subject, step: `not-done/${row.approval_id}`, payload: { note: `You said yes to this ${row.kind.replaceAll('_', ' ')} for ${a.subject}, but I did not do it: ${why}.${next}` } }, row.source_event);
+  }
+
   /**
    * The owner's answer to one request. It counts once, and only for the exact draft and rules that request showed.
    * 'old' means it changed nothing; if the action still needs an answer, a new request has gone out.
    */
-  decide(sessionId: string, approvalId: string, approve: boolean): 'approved' | 'declined' | 'old' {
+  decide(sessionId: string, approvalId: string, approve: boolean, by: Pick<StoredEvent, 'seq' | 'origin' | 'body'>): 'approved' | 'declined' | 'old' {
+    // An answer counts only if the owner's own decision about this very request carried it.
+    if (approve ? !gaveYes(by.origin, by.body, approvalId) : by.origin !== 'external' || by.body.type !== 'owner_decision') return 'old';
     const asked = this.approval(sessionId, approvalId);
     if (asked?.state !== 'open') return 'old';
     const row = this.byKey(sessionId, asked.idem_key)!;
@@ -154,8 +184,8 @@ export class Outbox {
       return 'old';
     }
     const answer = approve ? 'approved' : 'declined';
-    this.db.prepare('UPDATE approval SET state=? WHERE id=?').run(answer, asked.id);
-    if (approve) this.db.prepare("UPDATE outbox SET state='ready', approved_action_hash=action_hash, approved_policy_hash=policy_hash WHERE seq=?").run(row.seq);
+    this.db.prepare('UPDATE approval SET state=?, decided_event=?, decided_ms=? WHERE id=?').run(answer, by.seq, now, asked.id);
+    if (approve) this.db.prepare("UPDATE outbox SET state='ready', approval_id=? WHERE seq=?").run(asked.id, row.seq);
     else {
       this.db.prepare("UPDATE outbox SET state='declined' WHERE seq=?").run(row.seq);
       const { fallback, ...rest } = a;
@@ -194,6 +224,7 @@ export class Outbox {
     const old = this.gate.outdated(row.session_id, a, now);
     if (!old) return false;
     this.voidRequests(row);
+    this.refuse(row, 'a price it uses has changed');
     this.db.prepare("UPDATE outbox SET state='stale', error='a price it uses has changed' WHERE seq=?").run(row.seq);
     this.onStale(row, a, old, now);
     return true;
@@ -217,7 +248,7 @@ export class Outbox {
 
   /**
    * Takes the next due send. In one transaction it checks the kill switch, re-runs the gate on the rules in
-   * force now, and marks the row as sending. A price, rule, opt-out or stop that landed since drafting wins.
+   * force now, reads the saved approval if one is needed, marks that as used and the row as sending. A price, rule, opt-out or stop that landed since drafting wins.
    */
   claim(now: number): Claimed | null {
     return tx(this.db, () => {
@@ -235,11 +266,13 @@ export class Outbox {
         const action = JSON.parse(row.action) as Action;
         if (this.rejectIfOutdated(row, action, this.virtualNow(row.session_id))) continue;
         const v = this.gate.check(row.session_id, action, this.virtualNow(row.session_id));
-        const approved = v.tier === 'wait_for_owner' && row.approved_action_hash === row.action_hash && row.approved_policy_hash === v.policyHash;
-        const state = approved ? 'ready' : stateFor(v);
+        const problem = v.tier === 'wait_for_owner' ? this.approvalProblem(row, action, v.policyHash) : null;
+        const state = v.tier === 'wait_for_owner' && !problem ? 'ready' : stateFor(v);
         this.db
-          .prepare('UPDATE outbox SET state=?, tier=?, reasons=?, policy_hash=?, attempts=attempts+? WHERE seq=?')
-          .run(state === 'ready' ? 'sending' : state, v.tier, JSON.stringify(v.reasons), v.policyHash, state === 'ready' ? 1 : 0, row.seq);
+          .prepare('UPDATE outbox SET state=?, action_hash=?, tier=?, reasons=?, policy_hash=?, attempts=attempts+? WHERE seq=?')
+          .run(state === 'ready' ? 'sending' : state, sha256(action), v.tier, JSON.stringify(v.reasons), v.policyHash, state === 'ready' ? 1 : 0, row.seq);
+        if (state === 'ready') this.db.prepare("UPDATE approval SET state='used', used_ms=? WHERE id=? AND state='approved'").run(this.virtualNow(row.session_id), row.approval_id);
+        else this.refuse(row, problem ?? v.reasons.join('; '), state === 'held' ? ' I have asked you again.' : '');
         if (state === 'held') this.askApproval(this.get(row.seq)!);
         if (state === 'ready') return { row: this.get(row.seq)!, action, service: v.service! };
       }

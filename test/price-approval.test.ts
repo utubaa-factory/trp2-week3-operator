@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../src/store/db.ts';
-import { fakeMail, mail, openRequest, S, setup } from './helpers.ts';
+import { fakeMail, mail, openRequest, S, setup, ownerDecides } from './helpers.ts';
 import { nothing, world, type Call } from './world.ts';
 
 const says = (text: string) => mail({ payload: { subject: 'Pilot', body: text } });
@@ -147,6 +147,7 @@ describe('the database', () => {
       const db = openDb(path);
       expect(db.prepare('SELECT idem_key, state FROM outbox').all()).toEqual([{ idem_key: 'k', state: 'done' }]);
       expect(db.prepare('SELECT COUNT(*) n FROM approval').get()).toEqual({ n: 0 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 8 });
       db.close();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -160,7 +161,7 @@ describe('the database', () => {
       a.engine.db.close();
       const m = fakeMail();
       const b = setup({ path, services: { mail: m.service } });
-      expect([b.engine.outbox.decide(S, ask, true), b.engine.outbox.decide(S, ask, true)]).toEqual(['approved', 'old']);
+      expect([ownerDecides(b.engine, ask, true), ownerDecides(b.engine, ask, true)]).toEqual(['approved', 'old']);
       await b.engine.drain();
       expect(m.delivered).toHaveLength(1);
       b.engine.db.close();

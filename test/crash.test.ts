@@ -27,6 +27,8 @@ describe('a process killed in the middle of an action', () => {
     expect(delivered(dir)).toBe(already);
     const second = await start('test/crash.child.ts', [dir, what, 'never']).ended;
     expect(JSON.parse(second)).not.toHaveProperty('uncertain');
+    // The order needed a yes: one approval, used once, also when the process died between the check and the send.
+    expect((JSON.parse(second) as { approvals: string[] }).approvals).toEqual(what === 'order' ? ['used'] : []);
     expect(delivered(dir)).toBe(1);
   }), 60_000);
 

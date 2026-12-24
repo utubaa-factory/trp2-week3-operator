@@ -136,7 +136,7 @@ export class Engine {
 
   private decide(event: StoredEvent, ref: string, approve: boolean): 'approved' | 'declined' | 'old' {
     const s = event.session_id;
-    const answer = this.outbox.decide(s, ref, approve);
+    const answer = this.outbox.decide(s, ref, approve, event);
     const asked = this.outbox.approval(s, ref);
     if (answer === 'declined' && asked && (JSON.parse(asked.action) as Action).kind === 'approve_template') {
       const id = (JSON.parse(asked.action) as Action).subject;
