@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -169,7 +169,7 @@ describe('the same yes more than once', () => {
     w.yes(); await w.drain();
     expect(w.mails()).toHaveLength(1);
   });
-  it('one approval is taken by one of two processes that reach for it at the same moment', async () => {
+  it('one approval is taken by one of three processes that reach for it at the same moment', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'operator-'));
     try {
       const path = join(dir, 'db.sqlite');
@@ -181,9 +181,16 @@ describe('the same yes more than once', () => {
       engine.commit(e, { approvals: [{ ref: String(e.body.ref), approve: true }] });
       engine.db.exec("UPDATE outbox SET next_at=9e15 WHERE kind<>'send_mail'");
       engine.db.close();
-      const at = String(Date.now() + 2_500);
-      const race = () => new Promise<string>((done) => { let out = ''; const p = spawn(process.execPath, ['--import', 'tsx', join(import.meta.dirname, 'claim.child.ts'), path, at], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', (d) => { out += String(d); }); p.once('close', () => done(out.trim())); });
-      expect((await Promise.all([race(), race(), race()])).sort()).toEqual(['nothing', 'nothing', 'took it']);
+      const go = join(dir, 'go');
+      let ready = 0;
+      const race = () => new Promise<string>((done) => {
+        let out = '';
+        const p = spawn(process.execPath, ['--import', 'tsx', join(import.meta.dirname, 'claim.child.ts'), path, go], { stdio: ['ignore', 'pipe', 'inherit'] });
+        // Nobody may go before all have started: one that starts later would see the other's send as cut off, and ask the owner about it.
+        p.stdout.on('data', (d) => { if (!out && ++ready === 3) writeFileSync(go, ''); out += String(d); });
+        p.once('close', () => done(out.trim()));
+      });
+      expect((await Promise.all([race(), race(), race()])).sort()).toEqual(['ready nothing', 'ready nothing', 'ready send_mail']);
       const db = openDb(path);
       expect({ ...db.prepare('SELECT state FROM approval').get() }).toEqual({ state: 'used' });
       db.close();
