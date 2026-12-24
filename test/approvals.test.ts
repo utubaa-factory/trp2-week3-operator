@@ -133,6 +133,14 @@ describe('something else arrives while an approved action waits', () => {
     w.yes(); w.later({ type: 'mail_received', from: 'hana@fernway.test', body: 'Please unsubscribe me.' }, 10, contactHash('hana@fernway.test')); await w.drain();
     nothingSent(w);
   });
+  it('an order waits while a mail from that customer is still unread', async () => {
+    const w = await asked('order');
+    w.yes(); await w.decideOnly();
+    w.later({ type: 'mail_received', from: 'hana@fernway.test', body: 'Please unsubscribe me.' }, 10, contactHash('hana@fernway.test'));
+    w.engine.db.exec("UPDATE event SET next_at=9e15 WHERE state='pending'");
+    await w.drain();
+    nothingSent(w);
+  });
   it('a stop blocks an approved mail', async () => {
     const w = await asked();
     w.yes(); await w.decideOnly();

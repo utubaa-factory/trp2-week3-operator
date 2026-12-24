@@ -274,7 +274,8 @@ export class Outbox {
             `SELECT o.* FROM outbox o JOIN session s ON s.id=o.session_id
              WHERE o.state='ready' AND o.next_at<=? AND s.state='running'
                AND (o.kind IN (${OWNER_KINDS.map((k) => `'${k}'`).join(',')}) OR NOT EXISTS (
-                 SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND (e.hold='*' OR e.hold=o.contact_hash)))
+                 SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND (e.hold='*' OR e.hold=o.contact_hash
+                   OR (e.hold IS NOT NULL AND e.lane=(SELECT p.email FROM prospect p WHERE p.session_id=o.session_id AND p.id=json_extract(o.action,'$.subject'))))))
                AND NOT EXISTS ( -- the owner's no is in, but not handled yet
                  SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND json_extract(e.body,'$.ref')=o.approval_id
                    AND json_extract(e.body,'$.type')='owner_decision' AND json_extract(e.body,'$.approve')=0)
