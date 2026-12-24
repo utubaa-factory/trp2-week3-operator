@@ -44,6 +44,13 @@ describe('the last check before a send reads the saved approval', () => {
     expect(w.mails()).toEqual(['I can do $900.']);
     expect(w.state()).toBe('used');
   });
+  it('refuses a yes with no record behind it, at once, and tells the owner', async () => {
+    const w = await asked();
+    w.later({ type: 'owner_decision', ref: 'approval-made-up', approve: true }); await w.drain();
+    nothingSent(w);
+    expect(w.notes()).toContain('approval-made-up');
+    expect(w.engine.counts(S).events).not.toHaveProperty('pending');
+  });
   it.each([
     ['was never given', "UPDATE approval SET state='open'"],
     ['is gone', 'DELETE FROM approval'],

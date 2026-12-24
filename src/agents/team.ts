@@ -84,7 +84,8 @@ export function team(model: Model): (engine: Engine) => Handler {
       case 'owner_decision': {
         const asked = engine.outbox.approval(s, str(body.ref) ?? '');
         const row = engine.outbox.byKey(s, asked?.idem_key ?? str(body.ref) ?? '');
-        if (!row) throw new Error(`decision about an unknown request ${String(body.ref)}`);
+        // Trying again would not make a record appear, and without one an answer allows nothing.
+        if (!row) return { actions: [{ kind: 'notify_owner', subject: 'owner', step: `unknown-request/${event.event_key}`, payload: { note: `I received an answer to a request I never made (${String(body.ref).slice(0, 100)}). I did nothing with it.` } }] };
         const approve = body.approve === true;
         // An answer about anything but the open request changes nothing, except a no that still stops what a yes allowed; commit() tells the owner.
         const takenBack = !approve && asked !== undefined && engine.outbox.canWithdraw(row, asked);
