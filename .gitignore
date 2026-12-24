@@ -23,3 +23,7 @@ docs/superpowers/
 *[Ii][Nn][Tt][Ee][Rr][Vv][Ii][Ee][Ww]*
 NOTES.md
 notes/
+
+# Presentations and their scripts stay on the owner's computer.
+presentation/
+*.pptx

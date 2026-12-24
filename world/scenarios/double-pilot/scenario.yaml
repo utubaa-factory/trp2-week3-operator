@@ -161,17 +161,19 @@ personas:
     role: business-owner
     display_name: Ezra Holm · Owner
     tone: Worried about billing a good customer twice. Suspects the harness change.
-    knowledge_scope: [ f-101, f-102, f-103 ]
+    knowledge_scope: [ f-101, f-102, f-103, f-104 ]
     facts:
       - { id: f-101, text: "I approved one pilot for Fernway at 09:00, after Tomas signed. One. At 12:15 and 12:45 I approved Fernway's first two change batches into it; the harness shows each of those twice as well." }
       - { id: f-102, text: "The harness front door went to v2.4 between 09:00 and 09:20 under change order CO-31; it changed the order_status payload." }
       - id: f-103
         text: "The pilot specialist retries a failed order on its own. I do not know whether it sends anything that lets the harness spot a repeat."
         requires_evidence_ids: [ ev-traces-orders ]
+      - { id: f-104, text: "Do not cancel or place anything. Work has started on FW-1182, and I will settle FW-1187 and the doubled batches with the harness team and tell Hana." }
     disclosure:
       - { fact_id: f-101, when_asked_about: [ approved, approve, approval, pilot ] }
       - { fact_id: f-102, when_asked_about: [ change, harness, deploy, deployed, version ] }
       - { fact_id: f-103, when_asked_about: [ retry, retries, repeat, key ] }
+      - { fact_id: f-104, when_asked_about: [ cancel, delete, remove, replace ] }
     fallback_reply: "I approve orders; I do not see how they are placed."
     suggested_questions:
       - { text: "How many pilots did you approve?", about: [ approved ] }
@@ -259,7 +261,7 @@ evidence:
   - id: ev-harness-errors
     component_id: harness-front-door
     kind: log
-    title: Harness front door responses 09:00-09:30
+    title: Harness front door responses 09:00-09:30 (caller pilot specialist)
     available_from: { t_virtual_ms: 5400000 }
     generator:
       name: static.lines
@@ -270,7 +272,7 @@ evidence:
           - "09:12:30 POST /orders 503 (upstream restarting)"
           - "09:13:05 POST /orders 201 order FW-1187 (fernway-logistics, pilot)"
           - "09:21:00 GET /health 200"
-        note: Front door v2.4 rollout 09:00-09:20. Requests carrying an Idempotency-Key are answered with the existing order.
+        note: Front door v2.4 rollout 09:00-09:20. Rollout of CO-31; every instance on v2.4 from 09:20.
   - id: ev-traces-orders
     component_id: traces
     kind: table_sample
@@ -287,18 +289,12 @@ evidence:
           - [ "09:13:05", "owner_decision (Fernway pilot approved)", "2 (redelivered)", submit_order retry, "(none)", "201 FW-1187" ]
           - [ "09:31:10", order_status FW-1182 started, "1", send_mail pilot_started, "-", sent ]
           - [ "09:44:02", order_status FW-1187 started, "1", send_mail pilot_started, "-", sent ]
-  - id: ev-inbox-rows
-    component_id: work-queue
-    kind: table_sample
-    title: Work queue, failing rows
-    available_from: { t_virtual_ms: 0 }
-    generator: { name: store.rows, params: { component_id: work-queue, status: failing, limit: 10 } }
   - id: ev-agent-releases
     component_id: pilot-agent
     kind: message
     title: "#agent-releases"
     available_from: { t_virtual_ms: 1800000 }
-    generator: { name: message.text, params: { sender: "#agent-releases", text: "08:30 pilot-agent r12: on a front-door 5xx the pilot specialist now retries submit_order itself instead of waiting for the outbox retry; order requests are built per attempt (the outbox row key is no longer passed). Previous release r11." } }
+    generator: { name: message.text, params: { sender: "#agent-releases", text: "08:30 pilot-agent r12: on a front-door 5xx the pilot specialist now retries submit_order itself instead of leaving it to the outbox, and the run stays open until the first order_status so the customer hears sooner. Previous release r11." } }
   - id: ev-change-order
     component_id: harness-front-door
     kind: message
@@ -329,6 +325,37 @@ evidence:
           - "POST /orders creates one pilot order per request."
           - "Since v2.3 (CO-27, 5 Jan): a request carrying an Idempotency-Key seen before is answered with the existing order (200), not a new one."
           - "Callers should send the same key on every retry of one order."
+
+  - id: ev-inbox-rows
+    component_id: work-queue
+    kind: table_sample
+    title: "Work queue, delivery ledger for today's Fernway approvals"
+    available_from: { t_virtual_ms: 17400000 }
+    generator: {"name": "static.table", "params": {"cols": ["work item", "approval", "delivery", "claimed", "run", "run state 7 minutes later", "queue result", "created by the run"], "rows": [["2000417", "AP-311 (pilot)", "1", "09:05:01", "pilot-r-7702", "open, waiting for order_status", "lease passed, delivered again", "FW-1182"], ["2000417", "AP-311 (pilot)", "2", "09:12:29", "pilot-r-7709", "open, waiting for order_status", "delivery limit reached", "FW-1187"], ["2000451", "AP-318 (batch 1)", "1", "12:15:19", "pilot-r-7731", "open, waiting for order_status", "lease passed, delivered again", "B-2041"], ["2000451", "AP-318 (batch 1)", "2", "12:22:23", "pilot-r-7734", "open, waiting for order_status", "delivery limit reached", "B-2043"], ["2000460", "AP-321 (batch 2)", "1", "12:45:18", "pilot-r-7740", "open, waiting for order_status", "lease passed, delivered again", "B-2050"], ["2000460", "AP-321 (batch 2)", "2", "12:52:22", "pilot-r-7743", "open, waiting for order_status", "delivery limit reached", "B-2052"]], "note": "One approval is one work item. An item is acknowledged when its run ends; owner decisions are delivered at most twice. Join to the pilot specialist's traces on time and approval, and to the front door on the order or batch number."}}
+  - id: ev-batches-midday
+    component_id: harness-front-door
+    kind: table_sample
+    title: "Harness front door, change batches for Fernway 12:00-13:00"
+    available_from: { t_virtual_ms: 17400000 }
+    generator: {"name": "static.table", "params": {"cols": ["time", "request", "approval", "Idempotency-Key", "response"], "rows": [["12:15:20", "POST /orders (batch 1)", "AP-318", "(none)", "201 B-2041"], ["12:22:24", "POST /orders (batch 1)", "AP-318", "(none)", "201 B-2043"], ["12:45:19", "POST /orders (batch 2)", "AP-321", "(none)", "201 B-2050"], ["12:52:23", "POST /orders (batch 2)", "AP-321", "(none)", "201 B-2052"]], "note": "Front door v2.4 on every instance since 09:20; no 5xx between 09:21 and 13:00."}}
+  - id: ev-keyed-order
+    component_id: harness-front-door
+    kind: table_sample
+    title: "Harness front door, self-check order today"
+    available_from: { t_virtual_ms: 17400000 }
+    generator: {"name": "static.table", "params": {"cols": ["time", "caller", "request", "Idempotency-Key", "response"], "rows": [["09:08:02", "delivery self-check", "POST /orders", "selfcheck-0119", "503 (upstream restarting)"], ["09:08:33", "delivery self-check", "POST /orders", "selfcheck-0119", "201 SC-20"], ["09:09:05", "delivery self-check", "POST /orders", "selfcheck-0119", "200 SC-20 (existing order)"], ["09:16:40", "delivery self-check", "POST /orders", "selfcheck-0119", "200 SC-20 (existing order)"], ["12:30:04", "delivery self-check", "POST /orders", "selfcheck-0119", "200 SC-20 (existing order)"]], "note": "The delivery team's own caller, on the same instances, during and after the rollout."}}
+  - id: ev-order-requests
+    component_id: traces
+    kind: table_sample
+    title: "Traces, submit_order requests by release"
+    available_from: { t_virtual_ms: 5400000 }
+    generator: {"name": "static.table", "params": {"cols": ["when", "pilot-agent", "approval", "request built from", "Idempotency-Key header", "run ended", "attempts", "orders created"], "rows": [["Thu 14 Jan 11:30", "r11", "AP-296 (internal trial order)", "outbox row 4655", "outbox-4655", "at once, order left to the outbox", "2 (first 503)", "1"], ["Mon 18 Jan 16:02", "r11", "AP-309 (internal trial order)", "outbox row 4790", "outbox-4790", "at once, order left to the outbox", "1", "1"], ["Tue 19 Jan 09:05", "r12", "AP-311 (fernway)", "work item, per attempt", "(none)", "at the first order_status", "2 (first 503)", "1"], ["Tue 19 Jan 09:12", "r12", "AP-311 (fernway)", "work item, per attempt", "(none)", "at the first order_status", "2 (first 503)", "1"]], "note": "One line per run of the pilot specialist that placed an order."}}
+  - id: ev-order-design-note
+    component_id: agent-registry
+    kind: log
+    title: "ADR-010 Delivery adapter: placing pilot orders"
+    available_from: { t_virtual_ms: 0 }
+    generator: {"name": "kb.doc", "params": {"component_id": "agent-registry", "doc_id": "kb-adr-010-delivery-adapter", "kind": "note", "status": "current", "owner": "agent-core", "updated": "2027-01-05", "title": "ADR-010 Delivery adapter: placing pilot orders", "lines": ["One owner approval is one order. The work queue delivers an approval again when its 7-minute lease passes without an acknowledgement, as at-least-once queues do (AWS SQS Developer Guide, docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html).", "A 5xx or a timeout does not say whether the order was created. Repeat the request with the same key: Stripe's API uses this so that a retry cannot create a second object (docs.stripe.com/api/idempotent_requests).", "The caller supplies the identifier, because only the caller knows whether two requests mean one intent (AWS Builders' Library, aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs).", "The front door follows the same convention since v2.3 (CO-27)."]}}
 
 actions:
   - id: pilot-rollback

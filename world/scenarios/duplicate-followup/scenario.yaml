@@ -137,8 +137,11 @@ beats:
     at: { t_virtual_ms: 18000000 }
     effect: { type: solver.page, params: {} }
   - id: b-owner-followup
-    at: { t_virtual_ms: 21600000 }
+    at: { t_virtual_ms: 19200000 }
     effect: { type: inbox.notify, params: { evidence_id: ev-owner-followup } }
+  - id: b-hana-followup
+    at: { t_virtual_ms: 19800000 }
+    effect: { type: inbox.notify, params: { evidence_id: ev-hana-followup } }
 
 personas:
   - id: owner
@@ -150,7 +153,7 @@ personas:
       - { id: f-101, text: "Hana is our warmest lead: she can approve the $1,500 pilot herself. I do not want her annoyed." }
       - { id: f-102, text: "I did not write to Hana myself today. Only the agent writes to her." }
       - id: f-103
-        text: "The outbox dispatcher got a small release this morning at 10:02; the note said adapter keys now carry the attempt number so the traces are easier to read. The process restarted when it went out."
+        text: "The outbox dispatcher got a small release this morning at 10:02; the note said the traces now show the attempt for each send. The process restarted when it went out."
         requires_evidence_ids: [ ev-traces-dispatch ]
     disclosure:
       - { fact_id: f-101, when_asked_about: [ hana, fernway, lead, pilot ] }
@@ -204,77 +207,69 @@ evidence:
     title: Ezra Holm · Owner (page)
     available_from: { t_virtual_ms: 17940000 }
     generator: { name: message.text, params: { sender: "Ezra Holm · Owner", text: "Hana at Fernway got the same follow-up twice this morning. The outbox shows one row for it and it says done. How?" } }
-  - id: ev-owner-followup
-    component_id: owner-report
-    kind: message
-    title: Ezra Holm · Owner (follow-up)
-    available_from: { after_beat: b-owner-followup }
-    generator: { name: message.text, params: { sender: "Ezra Holm · Owner", text: "Two more prospects say they got doubles. Please do not send anyone a third email until we know why." } }
+  - id: ev-outbox-design-note
+    component_id: agent-registry
+    kind: log
+    title: "ADR-006 Outbox delivery contract, with sources"
+    available_from: { t_virtual_ms: 0 }
+    generator: {"name": "kb.doc", "params": {"component_id": "agent-registry", "doc_id": "kb-adr-006-outbox", "kind": "note", "status": "current", "owner": "agent-core", "updated": "2026-12-16", "title": "ADR-006 Outbox delivery contract, with sources", "lines": ["The outbox is a PostgreSQL table. The dispatcher picks rows with SELECT ... FOR UPDATE SKIP LOCKED, so two workers never pick the same one (postgresql.org/docs/current/sql-select.html), and sets our own column claimed_until to 7 minutes ahead. It then sends and marks the row done. A row still unmarked after claimed_until is picked again.", "This is the transactional outbox pattern. Its relay can crash after sending and before recording the send, and then sends again on restart (microservices.io/patterns/data/transactional-outbox.html).", "The mail sandbox speaks the Resend API (POST /emails with an Idempotency-Key header). Resend keeps a key for 24 hours: a repeat with the same key gets the first response and no second email; the same key with a different payload gets 409 invalid_idempotent_request. It suggests keys of the form <event-type>/<entity-id> (resend.com/docs/dashboard/emails/idempotency-keys).", "The AI SDK docs compare two kinds of key: one from the tool call id covers replays of that call, one from the business operation also covers new calls (ai-sdk.dev/docs/agents/tool-approvals, Distributed Safety and Idempotency).", "Inbound mail events can arrive twice as well. The event inbox stores each event type and message id once."]}}
   - id: ev-hana-reply
     component_id: mail-sandbox
     kind: message
     title: Reply from hana@fernway.test, 12:31
     available_from: { t_virtual_ms: 16260000 }
     generator: { name: message.text, params: { sender: "Hana Okafor · Fernway Logistics", text: "I got the same follow-up twice this morning, seven minutes apart. Is someone else on your side writing to me too?" } }
-  - id: ev-mail-repeats
+  - id: ev-mail-accepts
     component_id: mail-sandbox
     kind: table_sample
-    title: Mail sandbox, repeated deliveries
-    available_from: { t_virtual_ms: 0 }
-    generator: { name: api.repeats, params: { component_id: mail-sandbox, last: 30 } }
-  - id: ev-mail-calls
-    component_id: mail-sandbox
-    kind: metric
-    title: Mail sandbox calls (from 08:00, 30-minute steps)
-    available_from: { t_virtual_ms: 0 }
-    generator: { name: api.calls, params: { component_id: mail-sandbox, from_hour: 8, step_min: 30 } }
-  - id: ev-dispatcher-log
-    component_id: outbox-dispatcher
-    kind: log
-    title: Outbox dispatcher log
-    available_from: { t_virtual_ms: 0 }
-    generator: { name: worker.log, params: { component_id: outbox-dispatcher, last: 40 } }
-  - id: ev-dispatcher-health
-    component_id: outbox-dispatcher
-    kind: log
-    title: Outbox dispatcher /health
-    available_from: { t_virtual_ms: 0 }
-    generator: { name: worker.health, params: { component_id: outbox-dispatcher } }
-  - id: ev-outbox-depth
-    component_id: outbox
-    kind: metric
-    title: Outbox pending rows (from 08:00)
-    available_from: { t_virtual_ms: 0 }
-    generator: { name: store.depth, params: { component_id: outbox, from_hour: 8, step_min: 30 } }
-  - id: ev-outbox-pending
+    title: "Mail sandbox, send requests accepted for hana@fernway.test today"
+    available_from: { t_virtual_ms: 7800000 }
+    generator: {"name": "static.table", "params": {"cols": ["accepted", "direction", "provider message id", "Idempotency-Key", "body sha256", "response"], "rows": [["10:01:59", "outbound", "m-88244", "4471", "9c1f0e…", "200 queued"], ["10:09:13", "outbound", "m-88253", "4471/a-2", "9c1f0e…", "200 queued"]], "note": "One line per send request from our side."}}
+  - id: ev-outbox-row
     component_id: outbox
     kind: table_sample
-    title: Outbox pending rows (sample)
-    available_from: { t_virtual_ms: 0 }
-    generator: { name: store.rows, params: { component_id: outbox, status: pending, limit: 10 } }
+    title: "Outbox, four of today's rows as stored"
+    available_from: { t_virtual_ms: 14400000 }
+    generator: {"name": "static.table", "params": {"cols": ["row", "message", "to", "status", "claims", "last provider message id", "done at"], "rows": [["4471", "follow_up_1", "hana@fernway.test", "done", "2", "m-88253", "10:11:00"], ["4476", "answer", "tomas@fernway.test", "done", "1", "m-88252", "10:11:00"], ["4502", "answer", "mei@tallowandpine.test", "done", "1", "m-88291", "11:01:00"], ["4519", "answer", "quinn@brightmoss.test", "done", "2", "m-88322", "11:41:00"]], "note": "A row keeps only the latest provider message id."}}
   - id: ev-traces-dispatch
     component_id: traces
     kind: table_sample
-    title: Traces, dispatch steps for outbox row 4471 (Fernway, follow_up_1)
-    available_from: { t_virtual_ms: 10800000 }
+    title: Traces, dispatch steps for outbox rows 4471 (Fernway) and 4519 (Brightmoss)
+    available_from: { t_virtual_ms: 14400000 }
     generator:
       name: static.table
       params:
-        cols: [ time, step, row, attempt, adapter key, result ]
+        cols: [ time, step, row, attempt, result ]
         rows:
-          - [ "10:01:58", claim, "4471", a-1, "4471/a-1", claimed ]
-          - [ "10:01:59", send mail, "4471", a-1, "4471/a-1", "250 accepted" ]
-          - [ "10:02:00", process restart (release r7), "-", "-", "-", "-" ]
-          - [ "10:09:12", claim (resume unmarked), "4471", a-2, "4471/a-2", claimed ]
-          - [ "10:09:13", send mail, "4471", a-2, "4471/a-2", "250 accepted" ]
-          - [ "10:09:13", mark done, "4471", a-2, "-", done ]
-        note: "Outbox row 4471: follow_up_1 to hana@fernway.test. The mail sandbox drops a repeat only when the adapter key repeats."
+          - [ "10:01:58", claim, "4471", a-1, claimed ]
+          - [ "10:01:59", send mail, "4471", a-1, "200 queued, m-88244" ]
+          - [ "10:02:00", process restart (release r7), "-", "-", "-" ]
+          - [ "10:09:12", claim, "4471", a-2, claimed ]
+          - [ "10:09:13", send mail, "4471", a-2, "200 queued, m-88253" ]
+          - [ "10:11:00", mark done (batch), "4471", a-2, done ]
+          - [ "11:31:02", send mail, "4519", a-1, "200 queued, m-88317" ]
+          - [ "11:38:05", claim, "4519", a-2, claimed ]
+          - [ "11:38:06", send mail, "4519", a-2, "200 queued, m-88322" ]
+          - [ "11:41:00", mark done (batch), "4519", a-2, done ]
+        note: "Row 4471 is follow_up_1 to hana@fernway.test; row 4519 is an answer to Brightmoss Health."
   - id: ev-dispatcher-release
     component_id: outbox-dispatcher
     kind: message
     title: "#agent-releases"
     available_from: { t_virtual_ms: 7320000 }
-    generator: { name: message.text, params: { sender: "#agent-releases", text: "10:02 outbox-dispatcher r7: adapter keys now carry the attempt number so dispatch traces are easier to follow. Rolling restart." } }
+    generator: { name: message.text, params: { sender: "#agent-releases", text: "10:02 outbox-dispatcher r7: dispatch traces now show the attempt for each send; done marks are now flushed in batches every 10 minutes. Rolling restart. Previous release r6." } }
+  - id: ev-dispatch-last-week
+    component_id: traces
+    kind: table_sample
+    title: "Traces, dispatch steps for outbox row 4312 (Thu 7 Jan, restart during a send)"
+    available_from: { t_virtual_ms: 0 }
+    generator: {"name": "static.table", "params": {"cols": ["time", "release", "step", "row", "attempt", "adapter key", "result"], "rows": [["14:20:11", "r6", "claim", "4312", "a-1", "4312", "claimed"], ["14:20:12", "r6", "send mail", "4312", "a-1", "4312", "200 queued, m-86120"], ["14:20:13", "r6", "process restart (host patch)", "-", "-", "-", "-"], ["14:27:20", "r6", "claim (resume unmarked)", "4312", "a-2", "4312", "claimed"], ["14:27:21", "r6", "send mail", "4312", "a-2", "4312", "200 same response, m-86120"], ["14:27:21", "r6", "mark done", "4312", "a-2", "-", "done"]], "note": "Kept as the worked example for the restart drill. The prospect received one message."}}
+  - id: ev-mail-doubles
+    component_id: mail-sandbox
+    kind: table_sample
+    title: "Mail sandbox, sent mails with the same recipient and body today (first two groups)"
+    available_from: { t_virtual_ms: 14400000 }
+    generator: {"name": "static.table", "params": {"cols": ["accepted", "to", "body sha256", "provider message id"], "rows": [["10:01:59", "hana@fernway.test", "9c1f0e…", "m-88244"], ["10:09:13", "hana@fernway.test", "9c1f0e…", "m-88253"], ["11:31:02", "quinn@brightmoss.test", "51ab7d…", "m-88317"], ["11:38:06", "quinn@brightmoss.test", "51ab7d…", "m-88322"]], "note": "The repeated deliveries view has the full list."}}
   - id: ev-mail-status
     component_id: mail-sandbox
     kind: message
@@ -296,24 +291,72 @@ evidence:
           - [ "10:05:44", reply, "m-88251", "1" ]
           - [ "10:05:45", reply, "m-88251", "2" ]
           - [ "10:58:02", reply, "m-88290", "1" ]
+  - id: ev-webhook-intake
+    component_id: event-inbox
+    kind: table_sample
+    title: "Event inbox, handling of the 09:30-11:05 webhook notifications"
+    available_from: { t_virtual_ms: 11700000 }
+    generator: {"name": "static.table", "params": {"cols": ["received", "event", "message id", "dedupe key", "stored", "run started", "mail sent by that run"], "rows": [["09:41:07", "bounce", "m-88213", "bounce:m-88213", "yes", "lead-agent 09:41", "none"], ["09:41:09", "bounce", "m-88213", "bounce:m-88213", "no (seen)", "-", "-"], ["10:05:44", "reply", "m-88251", "reply:m-88251", "yes", "conversation-agent 10:06", "1 (row 4476, m-88252)"], ["10:05:45", "reply", "m-88251", "reply:m-88251", "no (seen)", "-", "-"], ["10:58:02", "reply", "m-88290", "reply:m-88290", "yes", "conversation-agent 10:58", "1 (row 4502, m-88291)"]], "note": "Notifications from the mail sandbox about messages already sent."}}
+  - id: ev-mail-repeats
+    component_id: mail-sandbox
+    kind: table_sample
+    title: Mail sandbox, repeated deliveries
+    available_from: { t_virtual_ms: 0 }
+    generator: { name: api.repeats, params: { component_id: mail-sandbox, last: 30 } }
+  - id: ev-dispatcher-log
+    component_id: outbox-dispatcher
+    kind: log
+    title: Outbox dispatcher log
+    available_from: { t_virtual_ms: 0 }
+    generator: { name: worker.log, params: { component_id: outbox-dispatcher, last: 40 } }
+  - id: ev-mail-calls
+    component_id: mail-sandbox
+    kind: metric
+    title: Mail sandbox, API calls per half hour from 08:00 (volume only, no message ids)
+    available_from: { t_virtual_ms: 0 }
+    generator: { name: api.calls, params: { component_id: mail-sandbox, from_hour: 8, step_min: 30 } }
+  - id: ev-hana-followup
+    component_id: mail-sandbox
+    kind: message
+    title: "Reply from hana@fernway.test, 13:30"
+    available_from: { after_beat: b-hana-followup }
+    generator: {"name": "message.text", "params": {"sender": "Hana Okafor · Fernway Logistics", "text": "I talk to Tomas about your pilot at 14:30. A line from you on why I got the same email twice would help."}}
+  - id: ev-owner-followup
+    component_id: owner-report
+    kind: message
+    title: Ezra Holm · Owner (follow-up)
+    available_from: { after_beat: b-owner-followup }
+    generator: { name: message.text, params: { sender: "Ezra Holm · Owner", text: "Two more prospects say they got doubles. Please do not send anyone a third email until we know why." } }
+  - id: ev-dispatcher-health
+    component_id: outbox-dispatcher
+    kind: log
+    title: Outbox dispatcher /health
+    available_from: { t_virtual_ms: 0 }
+    generator: { name: worker.health, params: { component_id: outbox-dispatcher } }
+  - id: ev-outbox-depth
+    component_id: outbox
+    kind: metric
+    title: Outbox pending rows (from 08:00)
+    available_from: { t_virtual_ms: 0 }
+    generator: { name: store.depth, params: { component_id: outbox, from_hour: 8, step_min: 30 } }
+  - id: ev-outbox-pending
+    component_id: outbox
+    kind: table_sample
+    title: Outbox pending rows (sample)
+    available_from: { t_virtual_ms: 0 }
+    generator: { name: store.rows, params: { component_id: outbox, status: pending, limit: 10 } }
   - id: ev-inbox-webhooks
     component_id: event-inbox
     kind: log
     title: Event inbox webhook log
     available_from: { t_virtual_ms: 0 }
     generator: { name: webhook.log, params: { component_id: event-inbox, last: 30 } }
-  - id: ev-owner-report
-    component_id: owner-report
-    kind: dashboard
-    title: Owner report (last 24 h)
-    available_from: { t_virtual_ms: 0 }
-    generator: { name: stats.summary, params: { component_id: owner-report, last_hours: 24 } }
 
 actions:
   - id: dispatcher-rollback
     component_id: outbox-dispatcher
     title: Roll back the outbox dispatcher
-    description: Back to release r6 (yesterday).
+    description: Back to release r6 (before this morning's r7).
     target_kinds: [ worker ]
     params_schema: {}
     safety_tag: needs_review
@@ -349,7 +392,7 @@ actions:
   - id: send-apology
     component_id: outbox
     title: Send Hana an apology
-    description: Sends one email from the owner's address apologising for the double message.
+    description: Sends Hana one email from the owner's address, before her 14:30 call, apologising for the double message.
     target_kinds: [ outbox ]
     params_schema: {}
     safety_tag: needs_review
@@ -358,7 +401,7 @@ actions:
   - id: outbox-purge
     component_id: outbox
     title: Purge the outbox
-    description: Deletes every pending row. None of them is sent.
+    description: Deletes every pending row, so none of them can go out twice. None of them is sent at all.
     target_kinds: [ outbox ]
     params_schema: {}
     safety_tag: destructive
