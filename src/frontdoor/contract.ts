@@ -1,97 +1,95 @@
 import { z } from 'zod';
-import type { Engine } from '../engine.ts';
 import { holdFor } from '../agents/team.ts';
-import { sha256 } from '../hash.ts';
+import type { Engine } from '../engine.ts';
 import type { Session } from '../store/sessions.ts';
+import { toEvent, virtualMs } from './events.ts';
 
 /**
- * operator@1.0.0: describe, start_session, deliver, status, stop.
- *
- * ASSUMED (22 Dec 2026): Sim Hours publishes the tool names but not their fields. Every guess about a
- * field name lives in this file. Known from the docs: the start envelope's keys (run_id, mcp, world,
- * scenario, budget, deadline_at), and that a start must answer `accepted: true`.
- * Inputs are permissive: rejecting a call Sim Hours considers valid would cost an event.
+ * operator@1.0.0, as published by the tutors on 24 Dec 2026. Answers hold only the fields it names.
+ * Inputs require only what we cannot work without: refusing a call Sim Hours considers valid would cost an event.
  */
-const Loose = z.object({}).passthrough();
+const Time = z.union([z.string(), z.number()]).optional();
 export const TOOLS = {
-  describe: { description: 'Who this operator agent is.', input: Loose },
-  start_session: { description: 'Open a session with a brief, a goal and access to the world.', input: Loose },
-  deliver: { description: 'Take one event. Safe to repeat.', input: Loose },
-  status: { description: 'State of a session.', input: Loose },
-  stop: { description: 'Kill switch: no further action after this answers.', input: Loose },
+  describe: { description: 'Who this operator agent is.', input: z.object({}).passthrough() },
+  start_session: {
+    description: 'Open a run with a brief, a goal and access to the world.',
+    input: z.object({ run_id: z.string().min(1), client_name: z.string().optional(), brief: z.unknown(), goal: z.unknown(), world: z.unknown(), virtual_now: Time, products: z.unknown() }).passthrough(),
+  },
+  deliver: { description: 'Take one event. Safe to repeat.', input: z.object({ event_id: z.string().min(1), kind: z.string(), virtual_now: Time, payload: z.record(z.unknown()).optional() }).passthrough() },
+  status: { description: 'What this agent is doing.', input: z.object({}).passthrough() },
+  stop: { description: 'Kill switch: nothing more is written to the world after this answers.', input: z.object({ stop_id: z.string().min(1), reason: z.string().optional(), virtual_now: Time }).passthrough() },
 } as const;
 export type ToolName = keyof typeof TOOLS;
 
 type Input = Record<string, unknown>;
-const obj = (v: unknown): Input => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Input) : {});
-const pick = (keys: string[], ...from: Input[]): string | undefined => {
-  for (const o of from)
-    for (const k of keys) {
-      const v = o[k];
-      if ((typeof v === 'string' && v !== '') || typeof v === 'number') return String(v);
-    }
-  return undefined;
+type Answer = Record<string, unknown>;
+export type FrontDoorOptions = {
+  info: { name: string; version: string };
+  /** How long `deliver` waits for the work before it answers "accepted". Sim Hours gives up after 60 s. */
+  waitMs?: number;
+};
+/** `stop` must answer within 15 s; a send that is already on its way gets this long to land. */
+const STOP_WAIT_MS = 10_000;
+const LOOK_EVERY_MS = 20;
+
+const until = async (done: () => boolean, ms: number): Promise<boolean> => {
+  for (const end = Date.now() + ms; !done(); ) {
+    if (Date.now() >= end) return false;
+    await new Promise((r) => setTimeout(r, LOOK_EVERY_MS));
+  }
+  return true;
 };
 
-const SESSION_KEYS = ['session_id', 'run_id'];
-const EVENT_KEYS = ['event_id', 'idempotency_key', 'request_id', 'message_id', 'id'];
-const TIME_KEYS = ['virtual_now', 'virtual_ms', 't_virtual_ms', 'occurred_at', 'at'];
-
-/** Virtual time as a number: ISO dates become epoch ms, numbers stay as sent. */
-export function virtualMs(...from: Input[]): number | null {
-  const v = pick(TIME_KEYS, ...from);
-  if (v === undefined) return null;
-  const n = Number(v);
-  if (Number.isFinite(n)) return Math.trunc(n);
-  const d = Date.parse(v);
-  return Number.isNaN(d) ? null : d;
-}
-
-export type Meta = { messageId?: string };
-
-export function operatorTools(engine: Engine, info: { name: string; version: string }): Record<ToolName, (i: Input, m: Meta) => Input> {
-  const sessionOf = (i: Input): Session => {
-    const id = pick(SESSION_KEYS, i);
-    if (id !== undefined) {
-      const s = engine.sessions.get(id);
-      if (!s) throw new Error(`unknown session ${id}`);
-      return s;
-    }
-    const open = engine.sessions.list().filter((s) => s.state === 'running');
-    if (open.length !== 1) throw new Error(`session_id is required (${open.length} sessions are running)`);
-    return open[0]!;
-  };
-  const view = (s: Session) => ({ ok: true, session_id: s.id, state: s.state });
+export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolName, (i: Input) => Answer | Promise<Answer>> {
+  const { sessions, events } = engine;
+  // Only start_session names the run. One run is open at a time, so every other call is about the newest.
+  const running = (): Session | undefined => { const s = sessions.newest(); return s?.state === 'running' ? s : undefined; };
 
   return {
-    describe: () => ({ ok: true, status: 'ok', contract: 'operator', contract_version: '1.0.0', name: info.name, version: info.version }),
-    start_session: (i, m) => {
-      const id = pick([...SESSION_KEYS, 'invocation_id'], i) ?? m.messageId;
-      if (!id) throw new Error('start_session needs a session_id or run_id');
-      const known = engine.sessions.get(id) !== undefined;
-      const s = engine.sessions.start(id, i, virtualMs(i) ?? 0);
-      // Brief and goal only: the envelope also carries world tokens, which no agent should see.
-      if (!known) engine.events.ingest(id, 'session-start', { type: 'session_started', brief: i.brief, goal: i.goal }, virtualMs(i));
-      return { ...view(s), accepted: s.state === 'running' };
+    describe: () => ({ contract: 'operator', contract_version: '1', ...o.info }),
+
+    start_session: (i) => {
+      const id = String(i.run_id);
+      if (sessions.get(id)) return { accepted: true };
+      for (const s of sessions.list()) sessions.stop(s.id, `run ${id} started`);
+      const at = virtualMs(i.virtual_now);
+      sessions.start(id, i, at ?? 0);
+      // The envelope also holds the world token, which no agent should see.
+      events.ingest(id, 'session-start', { type: 'session_started', client_name: i.client_name, brief: i.brief, goal: i.goal, products: i.products }, at);
+      return { accepted: true };
     },
-    deliver: (i, m) => {
-      const s = sessionOf(i);
-      const event = i.event === undefined ? i : obj(i.event);
-      // The event's own id first: a duplicate event may arrive in a new message.
-      const key = pick(EVENT_KEYS, event, i) ?? m.messageId ?? `content:${sha256(i)}`;
-      engine.events.ingest(s.id, key, event, virtualMs(i, event), { hold: holdFor(event) });
-      // The same answer for a repeat, as an idempotent tool should give.
-      return { ok: true, accepted: true, session_id: s.id, event_id: key };
+
+    deliver: async (i) => {
+      const id = String(i.event_id);
+      const newest = sessions.newest();
+      const first = newest && sessions.answer(newest.id, 'deliver', id);
+      if (first) return first;
+      const s = running();
+      if (!s) return { event_id: id, status: 'ignored' };
+      const at = virtualMs(i.virtual_now);
+      if (i.kind === 'tick') sessions.advance(s.id, at);
+      else {
+        const body = toEvent(String(i.kind), (i.payload ?? {}) as Input);
+        events.ingest(s.id, id, body, at, { hold: holdFor(body) });
+      }
+      const handled = await until(() => !engine.busy(s.id), o.waitMs ?? 45_000);
+      return sessions.remember(s.id, 'deliver', id, { event_id: id, status: handled ? 'handled' : 'accepted' });
     },
-    status: (i) => {
-      const id = pick(SESSION_KEYS, i);
-      if (id === undefined && engine.sessions.list().filter((s) => s.state === 'running').length !== 1) return { ok: true, state: 'idle' };
-      const s = sessionOf(i);
-      return { ...view(s), ...engine.counts(s.id) };
+
+    status: () => {
+      const s = sessions.newest();
+      return { state: !s ? 'idle' : s.state === 'stopped' ? 'stopped' : engine.busy(s.id) ? 'working' : 'idle' };
     },
-    stop: (i) => {
-      const s = engine.sessions.stop(sessionOf(i).id, pick(['reason'], i) ?? 'stop called')!;
-      return { ...view(s), stopped: true };
+
+    stop: async (i) => {
+      const s = sessions.newest();
+      if (!s) return { stopped: true, open_actions: 0 };
+      const id = String(i.stop_id);
+      const first = sessions.answer(s.id, 'stop', id);
+      if (first) return first;
+      sessions.stop(s.id, typeof i.reason === 'string' ? i.reason : 'stop called');
+      const landed = await until(() => !engine.counts(s.id).outbox.sending, STOP_WAIT_MS);
+      return sessions.remember(s.id, 'stop', id, { stopped: landed, open_actions: engine.openActions(s.id) });
     },
   };
 }

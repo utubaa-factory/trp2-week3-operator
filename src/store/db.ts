@@ -123,6 +123,13 @@ const TO_V5 = `ALTER TABLE model_call ADD COLUMN error TEXT;
 ALTER TABLE model_call ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0;
 PRAGMA user_version = 5;`;
 
+/** The first answer to each front-door call, so a repeat gets the same one. */
+const TO_V6 = `CREATE TABLE answer (
+  session_id TEXT NOT NULL REFERENCES session(id), tool TEXT NOT NULL, key TEXT NOT NULL, output TEXT NOT NULL,
+  PRIMARY KEY (session_id, tool, key)
+) STRICT;
+PRAGMA user_version = 6;`;
+
 const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
 const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
 INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
@@ -134,12 +141,13 @@ export function openDb(path: string): Db {
   // FULL: an acknowledged event must survive a power loss, not only a process crash.
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5));
-  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5));
-  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5));
-  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5));
-  else if (version === 4) tx(db, () => db.exec(TO_V5));
-  else if (version !== 5) throw new Error(`database schema version ${version} is not supported`);
+  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5 + TO_V6));
+  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5 + TO_V6));
+  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5 + TO_V6));
+  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5 + TO_V6));
+  else if (version === 4) tx(db, () => db.exec(TO_V5 + TO_V6));
+  else if (version === 5) tx(db, () => db.exec(TO_V6));
+  else if (version !== 6) throw new Error(`database schema version ${version} is not supported`);
   return db;
 }
 

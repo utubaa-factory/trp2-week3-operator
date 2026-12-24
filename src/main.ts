@@ -15,6 +15,7 @@ const env = z
     PORT: z.coerce.number().int().default(8080),
     DB_PATH: z.string().default('data/operator.sqlite'),
     REGISTRY_DIR: z.string().default(join(import.meta.dirname, '..', 'registry')),
+    DELIVER_WAIT_MS: z.coerce.number().int().max(110_000).default(45_000),
     AGENT_NAME: z.string().default('operator-agent'),
     AGENT_VERSION: z.string().default('0.1.0'),
   })
@@ -29,7 +30,7 @@ const model = new FreeTierRouter(db, callLive, process.env);
 // No services are connected yet: the world's mail, calendar and approval tools are not published.
 const engine = new Engine(db, { seed: readSeed(env.REGISTRY_DIR), handler: team(model), log });
 engine.start();
-const server = createApp({ engine, secret: env.OPERATOR_SIGNING_SECRET, info: { name: env.AGENT_NAME, version: env.AGENT_VERSION }, log }).listen(env.PORT, () => log('listening', { port: env.PORT }));
+const server = createApp({ engine, secret: env.OPERATOR_SIGNING_SECRET, waitMs: env.DELIVER_WAIT_MS, info: { name: env.AGENT_NAME, version: env.AGENT_VERSION }, log }).listen(env.PORT, () => log('listening', { port: env.PORT }));
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.once(signal, () => {

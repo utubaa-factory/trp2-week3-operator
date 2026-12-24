@@ -3,29 +3,30 @@ import express from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Engine } from '../engine.ts';
-import { operatorTools, TOOLS, type Meta, type ToolName } from './contract.ts';
+import { operatorTools, TOOLS, type FrontDoorOptions, type ToolName } from './contract.ts';
 import { verifyRequest } from './signature.ts';
 
-export type FrontDoorDeps = {
+export type FrontDoorDeps = FrontDoorOptions & {
   engine: Engine;
   secret: string;
-  info: { name: string; version: string };
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 };
 
-function buildMcp(deps: FrontDoorDeps, meta: Meta): McpServer {
+/** Field names only: they show what really arrives without writing tokens or mail to the log. */
+const fieldsOf = (args: Record<string, unknown>): string[] => [...Object.keys(args), ...['payload', 'world', 'goal'].flatMap((k) => (args[k] && typeof args[k] === 'object' ? Object.keys(args[k]).map((x) => `${k}.${x}`) : []))].sort();
+
+function buildMcp(deps: FrontDoorDeps): McpServer {
   const server = new McpServer(deps.info);
-  const tools = operatorTools(deps.engine, deps.info);
+  const tools = operatorTools(deps.engine, deps);
   for (const name of Object.keys(TOOLS) as ToolName[]) {
     server.registerTool(name, { description: TOOLS[name].description, inputSchema: TOOLS[name].input }, async (args: Record<string, unknown>) => {
       try {
-        const out = tools[name](args, meta);
-        // Field names only: they show us the real contract without writing tokens or mail to the log.
-        deps.log?.('call', { tool: name, fields: Object.keys(args).sort() });
+        const out = await tools[name](args);
+        deps.log?.('call', { tool: name, kind: args.kind, fields: fieldsOf(args), status: out.status });
         return { content: [{ type: 'text' as const, text: JSON.stringify(out) }], structuredContent: out };
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
-        deps.log?.('call failed', { tool: name, fields: Object.keys(args).sort(), error });
+        deps.log?.('call failed', { tool: name, fields: fieldsOf(args), error });
         return { isError: true, content: [{ type: 'text' as const, text: error }] };
       }
     });
@@ -55,7 +56,7 @@ export function createApp(deps: FrontDoorDeps): express.Express {
       res.status(400).json({ error: 'invalid json' });
       return;
     }
-    const server = buildMcp(deps, { messageId: req.header('webhook-id') });
+    const server = buildMcp(deps);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();

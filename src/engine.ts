@@ -321,6 +321,18 @@ export class Engine {
     await this.running;
   }
 
+  /** Work that moves by itself is left. What waits for the owner does not count. */
+  busy(sessionId: string): boolean {
+    const { events: e, outbox: o } = this.counts(sessionId);
+    return Boolean(e.pending || e.processing || o.ready || o.sending) || this.crm.timersDue();
+  }
+
+  /** Actions that were wanted but never finished. */
+  openActions(sessionId: string): number {
+    const { outbox: o } = this.counts(sessionId);
+    return (o.ready ?? 0) + (o.sending ?? 0) + (o.uncertain ?? 0) + (o.held ?? 0);
+  }
+
   counts(sessionId: string): { events: Record<string, number>; outbox: Record<string, number> } {
     const by = (table: 'event' | 'outbox') =>
       Object.fromEntries(
