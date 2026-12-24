@@ -26,3 +26,5 @@ pipeline:
     pilot_ordered: [pilot_agreed]
     delivered: [pilot_ordered]
 follow_up: { after_hours: [72, 168] }
+# A yes that was not used within this time no longer counts; the owner is asked again.
+approvals: { valid_hours: 72 }

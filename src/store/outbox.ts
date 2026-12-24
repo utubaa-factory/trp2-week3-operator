@@ -147,6 +147,8 @@ export class Outbox {
     if (!e || !gaveYes(e.origin, JSON.parse(e.body) as Record<string, unknown>, a.id)) return 'the record does not show that you gave it';
     if (a.action_hash !== sha256(action) || a.action_hash !== sha256(JSON.parse(a.action))) return 'it changed after your yes';
     if (a.policy_hash !== policyHash) return 'the rules, products or prices changed after your yes';
+    const now = this.virtualNow(row.session_id);
+    if (a.decided_ms === null || now - a.decided_ms >= this.gate.approvalMs(row.session_id, now)) return 'your yes has expired';
     return null;
   }
 

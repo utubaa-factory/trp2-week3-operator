@@ -81,6 +81,15 @@ describe('the last check before a send reads the saved approval', () => {
     nothingSent(w);
     expect(w.notes()).toMatch(/You said yes.*price/);
   });
+  it('needs a new yes when the approval is too old', async () => {
+    const w = await asked();
+    w.yes(10); await w.decideOnly();
+    w.engine.sessions.advance(S, 10 + 72 * HOUR);
+    await w.drain();
+    nothingSent(w);
+    expect(w.notes()).toContain('expired');
+    expect(w.requests()).toHaveLength(2);
+  });
 });
 
 describe('something else arrives while an approved action waits', () => {

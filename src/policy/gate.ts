@@ -95,6 +95,11 @@ export class Gate {
     this.templates = new Templates(db, registry);
   }
 
+  /** How long a yes of the owner counts. */
+  approvalMs(sessionId: string, nowMs: number): number {
+    return this.registry.one(sessionId, 'owner', 'owner', nowMs).approvals.valid_hours * 3_600_000;
+  }
+
   /** What a mail says apart from the prices code filled in. */
   private ownWords(a: Action): string {
     return a.draft === undefined ? strings(a.payload).join('\n') : [withoutPrices(a.draft), ...strings({ ...a.payload, body: '' })].join('\n');

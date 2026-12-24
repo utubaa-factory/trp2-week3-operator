@@ -51,6 +51,7 @@ export const Owner = z
       .strict()
       .refine((p) => [...p.closed, p.opted_out, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
     follow_up: z.object({ after_hours: z.array(z.number().positive()) }).strict(),
+    approvals: z.object({ valid_hours: z.number().positive() }).strict(),
   })
   .strict();
 export type Owner = z.infer<typeof Owner>;
