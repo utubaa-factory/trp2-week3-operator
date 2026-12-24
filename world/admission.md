@@ -26,7 +26,7 @@ Checked on Sim Hours on 22 Dec 2026. Any world change alters the hash: re-pin wi
 
 ## Round 2 (22 Dec, 20:20 UTC)
 
-Submission 1 (10:06 UTC) used the hashes above and was graded [removed] (realism [removed], sealed half [removed]).
+Submission 1 (10:06 UTC) used the hashes above.
 The revised scenarios run on the same world hash:
 
 | Scenario | Result | Scenario hash | Report |
@@ -41,8 +41,7 @@ The first check failed on all four with `oracle_not_submitted`: the longer refer
 
 ## Round 3 (22 Dec, 21:06 UTC)
 
-Submission 2 (20:33 UTC) used the round 2 hashes and was graded [removed] (realism [removed], sealed half [removed];
-double-pilot's sealed half [removed]). The grader found no source for how the queue, mail service, gate and
+Submission 2 (20:33 UTC) used the round 2 hashes. The review found no source for how the queue, mail service, gate and
 scheduler behave, and thought three of the four trails short or signposted. Round 3 names real products
 with documented behaviour, puts the cited design notes second in each evidence list, and makes every
 decoy need two sources to clear (`revise-round3.py`, applied once).
@@ -55,15 +54,14 @@ decoy need two sources to clear (`revise-round3.py`, applied once).
 | double-pilot | admitted | `836529ac...` | 01a29f93-99a7-7395-9e88-74d0c97577d1 |
 
 An earlier round 3 version was admitted at 20:57 UTC and replaced after a review pass
-(`revise-round3b.py`). Submission 3 (21:07 UTC) used these hashes and was graded [removed]: realism [removed] and sealed
-half [removed] on all four, so double-pilot's sealed half fell from [removed]. The grader still said the listed sources
-do not support the platform details, and called the trails largely linear. Two submissions are left.
+(`revise-round3b.py`). Submission 3 (21:07 UTC) used these hashes. The review still said the listed
+sources do not support the platform details, and called the trails largely linear.
 
 ## Round 4 (23 Dec, 09:33 UTC)
 
 The tutor side says the last submission counts. double-pilot is back to its round 2 content, plus full links on two
 citations (Sim Hours ignores a re-upload of content it has already stored). The other three fix what
-submission 3 was marked down for (`revise-round4.py`, `revise-round4b.py`, applied once).
+the review of submission 3 asked for (`revise-round4.py`, `revise-round4b.py`, applied once).
 
 | Scenario | Result | Scenario hash | Report |
 |---|---|---|---|
@@ -72,7 +70,4 @@ submission 3 was marked down for (`revise-round4.py`, `revise-round4b.py`, appli
 | lost-commitment | admitted | `33eec46e...` | 01a2a23e-2c1d-763f-abf7-de472273c6e5 |
 | double-pilot | admitted | `eb728684...` | 01a2a23f-806d-7159-9f1d-215400febb5b |
 
-Submission 4 (09:34 UTC) used these hashes and was graded [removed]: realism [removed] on all four, sealed half [removed].
-injected-discount's sealed half rose to [removed]. double-pilot's came back at [removed], although only two links differ from the
-round 2 version that scored [removed], so the grader varies between runs. The feedback names "the permitted research" as
-the limit on realism. The project page says the newest grade counts. One submission is left.
+Submission 4 (09:34 UTC) used these hashes. The feedback names "the permitted research" as the limit on realism.
