@@ -1,0 +1,1 @@
+{ "invented": true, "kind": "delivery.updated", "payload": { "order_id": "o-1", "contact_id": "p-hana", "status": "delivered" }, "expect": { "type": "order_status", "prospect_id": "p-hana", "status": "delivered" } }

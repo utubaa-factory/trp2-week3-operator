@@ -1,0 +1,1 @@
+{ "invented": true, "kind": "approval.decided", "payload": { "approval_id": "ap-1", "decision": "approved", "comment": "Go ahead." }, "expect": { "type": "owner_decision", "ref": "ap-1", "approve": true, "comment": "Go ahead." } }

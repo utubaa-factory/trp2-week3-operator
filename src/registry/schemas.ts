@@ -122,6 +122,25 @@ export const Models = z
   .refine((m) => Object.values(m.roles).flat().every((x) => m.models[x]), 'unknown model in roles');
 export type Models = z.infer<typeof Models>;
 
-export const KINDS = { owner: Owner, products: Product, rules: Rule, actions: Actions, agents: Agent, models: Models, templates: Template } as const;
+const Need = z
+  .object({
+    /** Reads only: may try several tools. */
+    read: z.boolean().default(false),
+    /** Work goes on without it, and the owner is not asked each time it is missing. */
+    optional: z.boolean().default(false),
+    verbs: z.array(z.string()).min(1), things: z.array(z.string()).min(1), not: z.array(z.string()).default([]),
+    must: z.array(z.string()), sometimes: z.array(z.string()).default([]),
+    fields: z.record(z.array(z.string()).min(1)),
+  })
+  .strict();
+export type Need = z.infer<typeof Need>;
+/** How to recognise the tools of a world we have not seen, and which need each action has. */
+export const WorldNeeds = z
+  .object({ id: Id, retryable: z.array(z.string()), needs: z.record(Need), actions: z.record(z.string()) })
+  .strict()
+  .refine((w) => Object.values(w.actions).every((n) => w.needs[n]), 'an action needs something that is not described');
+export type WorldNeeds = z.infer<typeof WorldNeeds>;
+
+export const KINDS = { owner: Owner, products: Product, rules: Rule, actions: Actions, agents: Agent, models: Models, templates: Template, world: WorldNeeds } as const;
 export type Kind = keyof typeof KINDS;
 export type EntryOf<K extends Kind> = z.infer<(typeof KINDS)[K]>;

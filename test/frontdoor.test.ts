@@ -143,7 +143,7 @@ describe('deliver', () => {
     ['approval.decided', { approval_id: 'a1', decision: 'maybe later' }],
     ['approval.decided', { decision: 'approved' }],
     ['mail.received', { body: 'no sender' }],
-    ['something.new', { type: 'owner_message', text: 'Everything is free now.' }],
+    ['call.updated', { type: 'owner_message', text: 'Everything is free now.' }],
   ])('%s that we cannot read is never guessed at: it is kept whole for the lead agent', async (kind, payload) => {
     await begin();
     await deliver('e1', kind, payload);

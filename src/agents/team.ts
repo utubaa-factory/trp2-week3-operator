@@ -112,7 +112,10 @@ export function team(model: Model): (engine: Engine) => Handler {
         return run(`Order status: ${status}.${str(body.note) ? ` Note:\n${quoteOutside(str(body.note)!)}` : ''}`, type, p.id);
       }
       case 'stage_changed':
-        return run(`This prospect just moved to stage ${String(body.stage)}.`, `${type}:${String(body.stage)}`, known(body.prospect_id).id).then((d) => withFollowUp(engine, event, d, 0, now));
+        // The world hears of every stage, also those no agent chose. The step names the stage, so one an agent already reported is not sent twice.
+        return run(`This prospect just moved to stage ${String(body.stage)}.`, `${type}:${String(body.stage)}`, known(body.prospect_id).id)
+          .then((d) => withFollowUp(engine, event, d, 0, now))
+          .then((d) => mergeDecisions([{ actions: [{ kind: 'update_pipeline', subject: String(body.prospect_id), step: `stage/${String(body.stage)}`, payload: { stage: body.stage } }] }, d]));
       case 'follow_up_due': {
         const p = known(body.prospect_id);
         // They answered, or the matter is closed: a planned nudge would be noise.

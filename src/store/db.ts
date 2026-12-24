@@ -130,6 +130,26 @@ const TO_V6 = `CREATE TABLE answer (
 ) STRICT;
 PRAGMA user_version = 6;`;
 
+/**
+ * The world of a run. delivery: every deliver call as it came, without secrets. world_tool and world_run: the tools it
+ * offered and how we matched them. world_person: its id for an address. world_ref: what the world calls something we did, so its later events find it.
+ */
+const TO_V7 = `CREATE TABLE delivery (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, event_id TEXT NOT NULL, kind TEXT, body TEXT NOT NULL, at TEXT NOT NULL
+) STRICT;
+CREATE INDEX delivery_event ON delivery(session_id, event_id);
+CREATE TABLE world_tool (
+  session_id TEXT NOT NULL REFERENCES session(id), name TEXT NOT NULL, description TEXT NOT NULL, input_schema TEXT NOT NULL, read_only INTEGER,
+  PRIMARY KEY (session_id, name)
+) STRICT;
+CREATE TABLE world_run (session_id TEXT PRIMARY KEY REFERENCES session(id), matches TEXT NOT NULL) STRICT;
+CREATE TABLE world_person (session_id TEXT NOT NULL REFERENCES session(id), email TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (session_id, email)) STRICT;
+CREATE TABLE world_ref (
+  session_id TEXT NOT NULL REFERENCES session(id), external_id TEXT NOT NULL, ref TEXT NOT NULL, subject TEXT NOT NULL,
+  PRIMARY KEY (session_id, external_id, ref)
+) STRICT;
+PRAGMA user_version = 7;`;
+
 const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
 const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
 INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
@@ -141,13 +161,14 @@ export function openDb(path: string): Db {
   // FULL: an acknowledged event must survive a power loss, not only a process crash.
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5 + TO_V6));
-  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5 + TO_V6));
-  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5 + TO_V6));
-  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5 + TO_V6));
-  else if (version === 4) tx(db, () => db.exec(TO_V5 + TO_V6));
-  else if (version === 5) tx(db, () => db.exec(TO_V6));
-  else if (version !== 6) throw new Error(`database schema version ${version} is not supported`);
+  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5 + TO_V6 + TO_V7));
+  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7));
+  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7));
+  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5 + TO_V6 + TO_V7));
+  else if (version === 4) tx(db, () => db.exec(TO_V5 + TO_V6 + TO_V7));
+  else if (version === 5) tx(db, () => db.exec(TO_V6 + TO_V7));
+  else if (version === 6) tx(db, () => db.exec(TO_V7));
+  else if (version !== 7) throw new Error(`database schema version ${version} is not supported`);
   return db;
 }
 

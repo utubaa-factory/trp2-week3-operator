@@ -32,6 +32,8 @@ export type Handler = (event: StoredEvent) => Promise<Decision>;
 /** Throw these from a service. Any other error counts as "may have happened". */
 export class NotSent extends Error {}
 export class Refused extends Error {}
+/** Nothing in this world can do it. Recorded, and nobody is asked: a yes would change nothing. */
+export class NoTool extends Error {}
 /** A handler throws this when it has no capacity now; the event waits and keeps its attempts. */
 export class Deferred extends Error {
   constructor(readonly waitMs: number, message: string) {
@@ -43,6 +45,8 @@ export type Service = {
   send(input: { sessionId: string; idemKey: string; action: ActionInput; signal: AbortSignal }): Promise<unknown>;
   /** True only if the service itself recognises a repeated idemKey. */
   idempotent: boolean;
+  /** The same, when it depends on the run and the kind of action. */
+  repeats?(sessionId: string, kind: string): boolean;
   /** Looks up an earlier send by key: its result, or null if it never happened. */
   find?(input: { sessionId: string; idemKey: string; action: ActionInput }): Promise<unknown | null>;
   /**
@@ -57,12 +61,15 @@ export type EngineOptions = {
   handler?: (engine: Engine) => Handler;
   services?: Record<string, Service>;
   retry?: Retry;
+  /** False while this run may not touch the outside world. What is ready then waits. */
+  mayWrite?: (sessionId: string) => boolean;
   sendTimeoutMs?: number;
   now?: () => number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 };
 
 const DEFAULT_RETRY: Retry = { maxAttempts: 15, baseMs: 500, capMs: 60_000 };
+const canRepeat = (s: Service, row: OutboxRow): boolean => s.idempotent || s.repeats?.(row.session_id, row.kind) === true;
 const text = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class Engine {
@@ -228,7 +235,14 @@ export class Engine {
     return true;
   }
 
+  /** Only one run is open at a time. */
+  private blocked(): boolean {
+    const s = this.sessions.newest();
+    return s !== undefined && this.o.mayWrite?.(s.id) === false;
+  }
+
   private async sendOne(): Promise<boolean> {
+    if (this.blocked()) return false;
     const c = this.outbox.claim(this.now());
     if (!c) return false;
     const service = this.services[c.service];
@@ -240,11 +254,12 @@ export class Engine {
       const signal = AbortSignal.timeout(this.o.sendTimeoutMs ?? 30_000);
       const input = { sessionId: c.row.session_id, idemKey: c.row.idem_key, action: c.action };
       // An earlier attempt may have landed since we last looked, so look once more before repeating it.
-      const landed = c.row.uncertain_at !== null && !service.idempotent && service.find ? await service.find(input) : null;
+      const landed = c.row.uncertain_at !== null && !canRepeat(service, c.row) && service.find ? await service.find(input) : null;
       this.outbox.done(c.row.seq, landed ?? (await service.send({ ...input, signal })));
     } catch (e) {
       if (e instanceof NotSent) this.tryLater(c.row, text(e));
       else if (e instanceof Refused) this.giveUp(c.row, text(e));
+      else if (e instanceof NoTool) this.outbox.dead(c.row.seq, text(e));
       else tx(this.db, () => { this.outbox.uncertain(c.row, text(e), this.now()); this.unsettled(c.row, text(e)); });
       this.o.log?.('send failed', { seq: c.row.seq, service: c.service, attempt: c.row.attempts, error: text(e) });
     }
@@ -262,7 +277,7 @@ export class Engine {
   /** An unknown outcome nobody can look up. The owner decides, except about messages to the owner: those are simply repeated. */
   private unsettled(row: OutboxRow, error: string): void {
     const service = this.services[this.outbox.serviceOf(row)];
-    if (service && (service.idempotent || service.find)) return;
+    if (service && (canRepeat(service, row) || service.find)) return;
     if (OWNER_KINDS.includes(row.kind)) this.outbox.retryLater(row, error, this.now());
     else this.askAboutSend(row, error, true);
   }
@@ -282,14 +297,15 @@ export class Engine {
 
   /** Settles sends whose outcome is unknown. A service with neither a key nor a lookup is asked about in unsettled(). */
   private async settleOne(): Promise<boolean> {
-    const settleable = Object.entries(this.services).filter(([, s]) => s.idempotent || s.find);
+    if (this.blocked()) return false;
+    const settleable = Object.entries(this.services).filter(([, s]) => s.idempotent || s.find || s.repeats);
     for (const [name, service] of settleable) {
-      const row = this.outbox.nextUncertain(this.now(), [name]);
+      const row = this.outbox.nextUncertain(this.now(), [name], (r) => canRepeat(service, r) || service.find !== undefined);
       if (!row) continue;
       try {
         const found = service.find ? await service.find({ sessionId: row.session_id, idemKey: row.idem_key, action: JSON.parse(row.action) as ActionInput }) : null;
         if (found !== null) this.outbox.done(row.seq, found);
-        else if (service.idempotent || (service.lookupFinalMs !== undefined && this.now() - row.uncertain_at! >= service.lookupFinalMs)) this.tryLater(row, row.error ?? 'outcome unknown');
+        else if (canRepeat(service, row) || (service.lookupFinalMs !== undefined && this.now() - row.uncertain_at! >= service.lookupFinalMs)) this.tryLater(row, row.error ?? 'outcome unknown');
         else this.stillUnknown(row, row.error ?? 'outcome unknown');
       } catch (e) {
         this.stillUnknown(row, text(e));
@@ -325,6 +341,12 @@ export class Engine {
   busy(sessionId: string): boolean {
     const { events: e, outbox: o } = this.counts(sessionId);
     return Boolean(e.pending || e.processing || o.ready || o.sending) || this.crm.timersDue();
+  }
+
+  /** All that is left is sends that wait for the world to open. */
+  waitingForWorld(sessionId: string): boolean {
+    const { events: e, outbox: o } = this.counts(sessionId);
+    return this.blocked() && !e.pending && !e.processing && !o.sending && !this.crm.timersDue();
   }
 
   /** Actions that were wanted but never finished. */

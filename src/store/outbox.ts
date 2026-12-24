@@ -303,12 +303,12 @@ export class Outbox {
     return this.db.prepare("SELECT * FROM outbox WHERE state='uncertain' ORDER BY seq").all() as OutboxRow[];
   }
 
-  nextUncertain(now: number, services: string[]): OutboxRow | undefined {
+  nextUncertain(now: number, services: string[], can: (row: OutboxRow) => boolean = () => true): OutboxRow | undefined {
     if (services.length === 0) return undefined;
     const rows = this.db
       .prepare("SELECT o.* FROM outbox o JOIN session s ON s.id=o.session_id WHERE o.state='uncertain' AND o.next_at<=? AND s.state='running' ORDER BY o.seq")
       .all(now) as OutboxRow[];
-    return rows.find((r) => services.includes(this.gate.check(r.session_id, JSON.parse(r.action) as Action, this.virtualNow(r.session_id)).service ?? ''));
+    return rows.find((r) => can(r) && services.includes(this.gate.check(r.session_id, JSON.parse(r.action) as Action, this.virtualNow(r.session_id)).service ?? ''));
   }
 
   recover(now: number): void {

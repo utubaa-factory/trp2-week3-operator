@@ -1,0 +1,1 @@
+{ "invented": true, "kind": "owner.changed", "payload": { "text": "From now on the pilot costs $1,800." }, "expect": { "type": "owner_message", "text": "From now on the pilot costs $1,800." } }

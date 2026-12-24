@@ -1,0 +1,99 @@
+# How to recognise the world's tools. No tool names: Sim Hours gives those only when a run starts (tools/list).
+# A tool fits a need when its name or description has one of the verbs and one of the things, none of `not` is in its
+# name, it takes everything in `must`, and it requires nothing we do not have. If two fit equally well, neither is used.
+# fields: what we know (left) and what a tool may call it (right).
+id: world
+retryable: [unavailable, outage, maintenance, overloaded, busy, rate limit, rate_limited, too many, try again, retry later, "503", "429"]
+needs:
+  mail:
+    verbs: [send, reply, write, compose, deliver, dispatch]
+    things: [mail, email, message, inbox]
+    not: [get, list, search, read, draft, delete, count, preview, owner, internal, approval]
+    must: [email|person_id, body]
+    sometimes: [thread]
+    fields:
+      email: [to, to_email, to_address, recipient, recipients, recipient_email, email, email_address, address]
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id, recipient_id, to_id]
+      title: [subject, title, subject_line]
+      body: [body, text, message, content, body_text]
+      thread: [thread_id, conversation_id, in_reply_to, reply_to_id, message_id]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  approval:
+    verbs: [request, ask, submit, create, open]
+    things: [approval, approve, permission, sign-off, signoff]
+    not: [get, list, search, read, decide, cancel, status, check]
+    must: [body|title]
+    fields:
+      title: [title, subject, headline]
+      body: [text, summary, question, description, message, request, body, details, content, action]
+      reason: [reason, why, rationale, justification]
+      action_kind: [kind, type, action_type, category]
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id]
+      price: [amount, amount_usd, price]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  notice:
+    optional: true
+    verbs: [notify, tell, inform, send, post, message]
+    things: [owner, note, notice, notification]
+    not: [get, list, search, read, approval]
+    must: [body]
+    fields:
+      title: [title, subject, headline]
+      body: [text, message, note, body, summary, content, details]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  calendar:
+    verbs: [book, schedule, create, add, reserve]
+    things: [call, meeting, appointment, calendar, event, slot]
+    not: [get, list, search, read, cancel, delete, update, reschedule, availability, free]
+    must: [email|person_id, when]
+    fields:
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id, attendee_id]
+      email: [attendee, attendees, attendee_email, invitee, email, with, to]
+      when: [when, start, start_at, starts_at, start_time, time, datetime, scheduled_at, slot]
+      title: [title, subject]
+      body: [about, description, agenda, notes, topic, purpose]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  pipeline:
+    optional: true
+    verbs: [update, set, move, change, advance]
+    things: [pipeline, stage, deal, crm, prospect, lead, contact, opportunity]
+    not: [get, list, search, read, delete]
+    must: [person_id|email, stage]
+    fields:
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id, deal_id, id]
+      email: [email, contact_email]
+      stage: [stage, status, to_stage, new_stage]
+      product_id: [product_id, product, offer_id]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  delivery:
+    verbs: [place, submit, create, open, start, send]
+    things: [order, delivery, fulfilment, fulfillment, project, pilot]
+    not: [get, list, search, read, cancel, status, update]
+    must: [person_id|email, product_id|body]
+    fields:
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id]
+      email: [email, customer_email, contact_email, customer]
+      name: [customer_name, contact_name]
+      company: [company, company_name, organisation, organization]
+      product_id: [product_id, product, offer_id, sku]
+      body: [request, description, scope, details, brief, notes, summary]
+      price: [price, amount, amount_usd, price_usd]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  prospects:
+    read: true
+    verbs: [list, search, find, get, read, query, view]
+    things: [contact, prospect, lead, people, person, customer, account, pipeline, crm]
+    not: [create, update, delete, set, add, move, send]
+    must: []
+    fields:
+      limit: [limit, page_size, max_results, per_page]
+      cursor: [cursor, page_token, next_cursor]
+# What each of our actions needs from the world. Anything not listed stays inside the agent.
+actions:
+  send_mail: mail
+  request_approval: approval
+  ask_owner: approval
+  notify_owner: notice
+  book_call: calendar
+  update_pipeline: pipeline
+  place_order: delivery

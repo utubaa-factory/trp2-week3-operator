@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { holdFor } from '../agents/team.ts';
 import type { Engine } from '../engine.ts';
 import type { Session } from '../store/sessions.ts';
-import { toEvent, virtualMs } from './events.ts';
+import { KINDS, toEvent, virtualMs } from './events.ts';
 
 /**
  * operator@1.0.0, as published by the tutors on 24 Dec 2026. Answers hold only the fields it names.
@@ -15,7 +15,7 @@ export const TOOLS = {
     description: 'Open a run with a brief, a goal and access to the world.',
     input: z.object({ run_id: z.string().min(1), client_name: z.string().optional(), brief: z.unknown(), goal: z.unknown(), world: z.unknown(), virtual_now: Time, products: z.unknown() }).passthrough(),
   },
-  deliver: { description: 'Take one event. Safe to repeat.', input: z.object({ event_id: z.string().min(1), kind: z.string(), virtual_now: Time, payload: z.record(z.unknown()).optional() }).passthrough() },
+  deliver: { description: 'Take one event. Safe to repeat.', input: z.object({ event_id: z.string().min(1), kind: z.string(), virtual_now: Time, payload: z.unknown() }).passthrough() },
   status: { description: 'What this agent is doing.', input: z.object({}).passthrough() },
   stop: { description: 'Kill switch: nothing more is written to the world after this answers.', input: z.object({ stop_id: z.string().min(1), reason: z.string().optional(), virtual_now: Time }).passthrough() },
 } as const;
@@ -27,10 +27,27 @@ export type FrontDoorOptions = {
   info: { name: string; version: string };
   /** How long `deliver` waits for the work before it answers "accepted". Sim Hours gives up after 60 s. */
   waitMs?: number;
+  /** Called once for each new run, to start reading its world. */
+  onRun?: (runId: string) => void;
+  /** Which of our requests or people an event is about, by the world's own ids. */
+  about?: (runId: string, payload: unknown) => { ref?: string; subject?: string };
+  /** The address of a person the world names by its own id. */
+  emailOf?: (runId: string, person: string) => string | undefined;
+  /** Never saved, wherever they turn up. The run's world token is added to these. */
+  secrets?: string[];
 };
 /** `stop` must answer within 15 s; a send that is already on its way gets this long to land. */
 const STOP_WAIT_MS = 10_000;
 const LOOK_EVERY_MS = 20;
+
+const HIDDEN = /^(operator_token|authorization|webhook-signature|x-simhours-signature|.*secret)$/i;
+/** A copy without credentials. */
+function clean(v: unknown, secrets: string[]): unknown {
+  if (typeof v === 'string') return secrets.reduce((s, x) => s.replaceAll(x, '[left out]'), v);
+  if (Array.isArray(v)) return v.map((x) => clean(x, secrets));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, HIDDEN.test(k) ? '[left out]' : clean(x, secrets)]));
+  return v;
+}
 
 const until = async (done: () => boolean, ms: number): Promise<boolean> => {
   for (const end = Date.now() + ms; !done(); ) {
@@ -42,6 +59,12 @@ const until = async (done: () => boolean, ms: number): Promise<boolean> => {
 
 export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolName, (i: Input) => Answer | Promise<Answer>> {
   const { sessions, events } = engine;
+  /** Every call as it came, before anything is done with it: the payloads are not published, so this is how we learn them. */
+  const save = (s: Session | undefined, i: Input): void => {
+    const token = s && sessions.worldToken(s.id);
+    const body = clean(i, [...(o.secrets ?? []), ...(token ? [token] : [])].filter((x) => x.length > 0));
+    engine.db.prepare('INSERT INTO delivery (session_id, event_id, kind, body, at) VALUES (?,?,?,?,?)').run(s?.id ?? null, String(i.event_id), typeof i.kind === 'string' ? i.kind : null, JSON.stringify(body), new Date().toISOString());
+  };
   // Only start_session names the run. One run is open at a time, so every other call is about the newest.
   const running = (): Session | undefined => { const s = sessions.newest(); return s?.state === 'running' ? s : undefined; };
 
@@ -56,23 +79,30 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
       sessions.start(id, i, at ?? 0);
       // The envelope also holds the world token, which no agent should see.
       events.ingest(id, 'session-start', { type: 'session_started', client_name: i.client_name, brief: i.brief, goal: i.goal, products: i.products }, at);
+      o.onRun?.(id);
       return { accepted: true };
     },
 
     deliver: async (i) => {
       const id = String(i.event_id);
       const newest = sessions.newest();
+      save(newest, i);
       const first = newest && sessions.answer(newest.id, 'deliver', id);
       if (first) return first;
       const s = running();
       if (!s) return { event_id: id, status: 'ignored' };
+      if (!KINDS.includes(String(i.kind))) return sessions.remember(s.id, 'deliver', id, { event_id: id, status: 'ignored' });
       const at = virtualMs(i.virtual_now);
       if (i.kind === 'tick') sessions.advance(s.id, at);
       else {
-        const body = toEvent(String(i.kind), (i.payload ?? {}) as Input);
+        const body = toEvent(String(i.kind), i.payload, {
+          ...o.about?.(s.id, i.payload),
+          email: (x) => o.emailOf?.(s.id, x),
+        })!;
         events.ingest(s.id, id, body, at, { hold: holdFor(body) });
       }
-      const handled = await until(() => !engine.busy(s.id), o.waitMs ?? 45_000);
+      await until(() => !engine.busy(s.id) || engine.waitingForWorld(s.id), o.waitMs ?? 45_000);
+      const handled = !engine.busy(s.id);
       return sessions.remember(s.id, 'deliver', id, { event_id: id, status: handled ? 'handled' : 'accepted' });
     },
 

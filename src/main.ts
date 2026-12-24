@@ -8,6 +8,7 @@ import { callLive } from './model/live.ts';
 import { FreeTierRouter } from './model/model.ts';
 import { readSeed } from './registry/registry.ts';
 import { lockDb, openDb } from './store/db.ts';
+import { World } from './world/world.ts';
 
 const env = z
   .object({
@@ -27,15 +28,18 @@ mkdirSync(dirname(env.DB_PATH), { recursive: true });
 const unlock = lockDb(env.DB_PATH);
 const db = openDb(env.DB_PATH);
 const model = new FreeTierRouter(db, callLive, process.env);
-// No services are connected yet: the world's mail, calendar and approval tools are not published.
-const engine = new Engine(db, { seed: readSeed(env.REGISTRY_DIR), handler: team(model), log });
+const world = new World(db, { log });
+const engine = new Engine(db, { seed: readSeed(env.REGISTRY_DIR), handler: team(model), services: world.services(), mayWrite: (id) => world.ready(id), log });
+world.attach(engine);
 engine.start();
-const server = createApp({ engine, secret: env.OPERATOR_SIGNING_SECRET, waitMs: env.DELIVER_WAIT_MS, info: { name: env.AGENT_NAME, version: env.AGENT_VERSION }, log }).listen(env.PORT, () => log('listening', { port: env.PORT }));
+const current = engine.sessions.newest();
+if (current?.state === 'running') world.open(current.id);
+const server = createApp({ engine, secret: env.OPERATOR_SIGNING_SECRET, waitMs: env.DELIVER_WAIT_MS, onRun: (id) => world.open(id), about: (id, payload) => world.about(id, payload), emailOf: (id, person) => world.emailOf(id, person), secrets: [env.OPERATOR_SIGNING_SECRET], info: { name: env.AGENT_NAME, version: env.AGENT_VERSION }, log }).listen(env.PORT, () => log('listening', { port: env.PORT }));
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.once(signal, () => {
     server.close();
-    void engine.close().then(() => {
+    void Promise.all([engine.close(), world.close()]).then(() => {
       engine.db.close();
       unlock();
       process.exit(0);

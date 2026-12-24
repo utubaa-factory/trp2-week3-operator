@@ -25,6 +25,12 @@ export class Sessions {
     if (virtualMs !== null) this.db.prepare('UPDATE session SET virtual_ms=MAX(virtual_ms,?) WHERE id=?').run(virtualMs, id);
   }
 
+  /** The run's key to the world, so that it can be kept out of what we save. */
+  worldToken(id: string): string | undefined {
+    const row = this.db.prepare("SELECT json_extract(envelope,'$.world.operator_token') t FROM session WHERE id=?").get(id) as { t: unknown } | undefined;
+    return typeof row?.t === 'string' ? row.t : undefined;
+  }
+
   /** What we answered to this call before, if we did. */
   answer(id: string, tool: string, key: string): Record<string, unknown> | undefined {
     const row = this.db.prepare('SELECT output FROM answer WHERE session_id=? AND tool=? AND key=?').get(id, tool, key) as { output: string } | undefined;

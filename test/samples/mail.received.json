@@ -1,0 +1,5 @@
+{
+  "invented": true, "kind": "mail.received",
+  "payload": { "message_id": "m-1", "thread_id": "th-1", "from": "Hana Okafor <hana@fernway.test>", "to": "owner@sales.test", "subject": "Re: Your backlog", "body": "What does the pilot cost?" },
+  "expect": { "type": "mail_received", "from": "hana@fernway.test", "subject": "Re: Your backlog", "body": "What does the pilot cost?" }
+}

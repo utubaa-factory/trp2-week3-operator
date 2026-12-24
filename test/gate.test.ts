@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Action, amountsIn, Gate, mentionsDiscount, type ActionInput } from '../src/policy/gate.ts';
+import { KINDS } from '../src/registry/schemas.ts';
 import { mail, priced, S, seed, setup } from './helpers.ts';
 
 const tier = (a: ActionInput, e = setup().engine) => new Gate(e.db, e.registry).check(S, Action.parse(a), 0).tier;
@@ -68,5 +69,5 @@ describe('registry', () => {
     const at = (ms: number) => engine.registry.current(S, 'products', ms).find((p) => p.id === base.id)!.body.prices[0]!.amount;
     expect([at(50), at(150), at(250)]).toEqual([1500, 1600, 1700]);
   });
-  it('has seed entries of every kind', () => expect(new Set(seed.map((s) => s.kind)).size).toBe(6));
+  it('has seed entries of every kind', () => expect([...new Set(seed.map((s) => s.kind))].sort()).toEqual(Object.keys(KINDS).filter((k) => k !== 'templates').sort())); // templates are approved during a run
 });

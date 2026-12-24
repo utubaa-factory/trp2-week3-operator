@@ -11,6 +11,7 @@
     "test:restart": "node test/restart.smoke.mjs",
     "console": "tsx src/console/main.ts",
     "console:password": "tsx src/console/password.ts",
+    "samples": "tsx src/world/samples.ts",
     "market": "tsx --env-file-if-exists=.env sim/run.ts"
   },
   "devDependencies": {
