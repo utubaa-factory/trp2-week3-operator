@@ -4,6 +4,7 @@ import { amountsIn, type ActionInput } from '../policy/gate.ts';
 import { moneyIn } from '../policy/money.ts';
 import { placeholdersIn, render } from '../policy/prices.ts';
 import { applyChange, isClear, type ProductChange } from '../policy/owner-changes.ts';
+import { clearlyAgrees } from '../policy/agreement.ts';
 import { fill, personal, templateId, type ListedTemplate } from '../policy/templates.ts';
 import type { Prospect } from '../store/crm.ts';
 import { Rule, Tier, TIERS, type Template } from '../registry/schemas.ts';
@@ -35,6 +36,14 @@ function person(ctx: RunContext) {
   const p = ctx.subject ? ctx.engine.crm.prospect(ctx.event.session_id, ctx.subject) : undefined;
   if (!p) throw new Error('this run has no prospect');
   return p;
+}
+/** Their newest mail, and the last one of ours that had reached them by then. */
+function exchange(ctx: RunContext, p: Prospect): { theirs: string; ours: string | null } {
+  const thread = ctx.engine.crm.thread(ctx.event.session_id, p.id);
+  const reading = ctx.event.body.type === 'mail_received';
+  const at = reading ? thread.length : thread.findLastIndex((m) => m.from === 'them');
+  const ours = thread.slice(0, Math.max(at, 0)).findLast((m) => m.from === 'us' && ['done', 'sending', 'uncertain'].includes(m.state));
+  return { theirs: reading ? String(ctx.event.body.body ?? '') : (thread[at]?.body ?? ''), ours: ours?.body ?? null };
 }
 const pipeline = (ctx: RunContext) => ctx.engine.crm.owner(ctx.event.session_id, ctx.now).pipeline;
 const fromOwner = (ctx: RunContext): string => {
@@ -69,6 +78,8 @@ function compose(ctx: RunContext, p: Prospect, i: { subject: string; body: strin
   const ids = [...new Set(placeholdersIn(i.body))];
   const quotes = ids.flatMap((id) => prices.filter((q) => q.price_id === id));
   if (quotes.length !== ids.length || /\{\{|\}\}/.test(i.subject + render(i.body, quotes))) return `placeholders must be one of ${prices.map((q) => `{{price:${q.price_id}}}`).join(', ')}, and only in the body`;
+  const blank = /\[\p{L}[\p{L} '’_-]{1,40}\](?!\()/u.exec(`${i.subject}\n${i.body}`);
+  if (blank) return `"${blank[0]}" is a blank nobody fills in; leave it out, and end the mail without a name`;
   const typed = moneyIn(`${i.subject}\n${i.body}`).find((m) => prices.some((q) => q.amount === m.amount));
   if (typed) return `write the placeholder instead of "${typed.text}"`;
   const again = ctx.event.origin === 'internal' && ctx.event.body.type === 'redraft' ? String(ctx.event.body.ref) : undefined;
@@ -194,16 +205,23 @@ export const TOOLBOX: Record<string, Tool> = {
     description: 'Save the stage, the product that fits, or what this prospect told us. It is kept as an unverified claim.',
     input: z.object({ stage: z.string().optional(), product_id: z.string().optional(), facts: z.array(text(300)).max(8).default([]) }),
     single: false,
-    run: (ctx, i) => {
+    run: (ctx, input) => {
       const p = person(ctx);
       const pl = pipeline(ctx);
+      // They repeat a yes we already acted on: keep the facts, there is no stage to set.
+      const past = input.stage === pl.agreement.stage && !pl.closed.includes(p.stage) && pl.stages.indexOf(p.stage) > pl.stages.indexOf(input.stage);
+      const i = past ? { ...input, stage: undefined } : input;
       if (i.stage && !pl.set_by_agents.includes(i.stage)) return refuse(`you may set only these stages: ${pl.set_by_agents.join(', ')}`);
       if (i.stage && i.stage !== p.stage && !ctx.engine.crm.canMove(ctx.event.session_id, p.stage, i.stage, ctx.now)) return refuse(`a prospect at ${p.stage} cannot move to ${i.stage}`);
+      if (i.stage === pl.agreement.stage) {
+        const { theirs, ours } = exchange(ctx, p);
+        if (!clearlyAgrees(theirs, ours, pl.agreement)) return refuse(`their last mail does not clearly say to start, so the stage stays ${p.stage}. Answer what they wrote, and ask them in one plain question whether to start the pilot. If they have already answered that, use ask_owner`);
+      }
       const products = ctx.engine.registry.current(ctx.event.session_id, 'products', ctx.now);
       if (i.product_id && !products.some((x) => x.id === i.product_id)) return refuse(`unknown product ${i.product_id}`);
       return {
         ok: true,
-        message: 'saved',
+        message: past ? `saved; the pilot is already at ${p.stage}, so there is nothing to order` : 'saved',
         effect: {
           records: [
             ...i.facts.map((body) => ({ t: 'memory' as const, subject: p.id, kind: 'fact' as const, body, source: String(ctx.event.body.type ?? 'unknown') })),

@@ -64,14 +64,14 @@ describe('gap 5: stages and orders follow the real course of events', () => {
   const agree = async () => {
     const w = world((agent, t) => (agent === 'conversation' && /We agree/.test(t) ? save('pilot_agreed') : agent === 'pilot' && /pilot_agreed/.test(t) ? order : nothing));
     await w.prospect();
-    await w.writes('We agree.');
+    await w.writes('We agree to the pilot.');
     return w;
   };
   it('goes agreed, ordered, delivered, moved by real events only', async () => {
     const w = await agree();
     expect(w.stage()).toBe('pilot_agreed');
     const ask = w.requests().at(-1)!;
-    expect(JSON.stringify(ask.action.payload)).toContain('We agree.');
+    expect(JSON.stringify(ask.action.payload)).toContain('We agree to the pilot.');
     await w.owner(ask.ref, true);
     expect(w.stage()).toBe('pilot_ordered');
     await w.event({ type: 'order_status', prospect_id: 'hana', status: 'delivered' });

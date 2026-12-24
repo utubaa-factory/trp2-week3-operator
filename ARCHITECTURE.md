@@ -28,7 +28,7 @@ Each agent is one file in `registry/agents/`: role, goal, instructions, tools, c
 4. `pilot_agreed` starts `pilot`, which proposes one order. The owner approves it.
 5. A message from the owner starts `lead`, the only agent that can record a price or a rule.
 
-**Code decides what is certain.** Plain requests to stop, duplicate events, follow-up dates and stage moves need no model (`src/agents/team.ts`).
+**Code decides what is certain.** Plain requests to stop, duplicate events, follow-up dates and stage moves need no model (`src/agents/team.ts`). A pilot counts as agreed only if the customer's own words clearly say to start (`src/policy/agreement.ts`).
 
 ## One agent or several
 

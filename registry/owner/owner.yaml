@@ -25,6 +25,18 @@ pipeline:
     pilot_agreed: [replied, call_booked]
     pilot_ordered: [pilot_agreed]
     delivered: [pilot_ordered]
+  # The agreed stage needs the customer's own words, checked in code. One sentence must have a verb and a thing, or one of
+  # `says`, and none of `unless`; questions never count. A short yes counts only if our last mail asked whether to start.
+  agreement:
+    stage: pilot_agreed
+    verbs: [start, begin, launch, kick off, go ahead, proceed, move forward, place, order, book, buy, take, agree, accept, confirm, sign, sign up]
+    things: [pilot, order, trial]
+    says: [count us in, count me in, sign us up, we are in, we're in]
+    unless: [if, unless, once, until, not, never, cannot, no longer, maybe, perhaps, might, could, depends, need approval, approval, consider, considering, discuss, talk, talk about, think about, thinking, before, whether, how, call]
+    asks: [go ahead, still want, want to start, ready to start, shall i start, shall we start, should i start, should we start]
+    yes: ["yes", yep, yeah, sure, ok, okay, agreed, we agree, i agree, deal, confirmed, absolutely, of course, please do, do it, go ahead, go for it, let's do it]
+    # A short yes in a mail that also wants to talk is not an order yet.
+    first: [talk, call, meet, meeting, discuss]
 follow_up: { after_hours: [72, 168] }
 # A yes that was not used within this time no longer counts; the owner is asked again.
 approvals: { valid_hours: 72 }

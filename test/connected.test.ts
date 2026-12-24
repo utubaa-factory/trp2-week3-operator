@@ -45,7 +45,7 @@ async function connect(tools: Record<string, FakeTool | undefined>, o: { answer?
   const start = () => door.start_session({ run_id: 'r1', brief: 'sell', goal: { text: 'calls', measure: 'calls' }, virtual_now: '2027-01-04T08:00:00Z', world: { mcp_url: w.url, operator_token: TOKEN, expires_at: o.expires_at ?? later } });
   if (o.run !== false) { await start(); await world.settled('r1'); await expect.poll(() => engine.busy('r1')).toBe(false); }
   const deliver = async (event_id: string, kind: string, payload?: unknown) => door.deliver({ event_id, kind, virtual_now: '2027-01-05T08:00:00Z', payload });
-  const asks = (id = 'e1') => deliver(id, 'mail.received', { from: 'hana@fernway.test', subject: 'Hi', body: 'What does the pilot cost?', thread_id: 'th-9' });
+  const asks = (id = 'e1', body = 'What does the pilot cost?') => deliver(id, 'mail.received', { from: 'hana@fernway.test', subject: 'Hi', body, thread_id: 'th-9' });
   return { w, engine, world, door, db, start, deliver, asks, logs: () => logs, rows: (sql: string) => db.prepare(sql).all().map((r) => ({ ...r })) as Record<string, unknown>[] };
 }
 
@@ -119,7 +119,7 @@ describe('using the tools', () => {
     const order = tool('delivery_place_order', 'Place an order for a customer.', { contact_id: str, product_id: str }, ['contact_id', 'product_id'], () => ({ order_id: 'o-77' }));
     const c = await connect({ ...usual(), delivery: order }, { answer: (a) => (a === 'conversation' ? [['update_prospect', { stage: 'pilot_agreed', product_id: 'delivery-harness' }]] : a === 'pilot' ? [['place_order', { product_id: 'delivery-harness', request: 'five changes' }]] : nothing) });
     c.engine.record({ session_id: 'r1', seq: 1, virtual_ms: 0 } as never, [{ t: 'stage', subject: 'p-hana', stage: 'qualified' }]);
-    await c.asks();
+    await c.asks('e1', 'We agree to start the pilot.');
     expect(c.w.of('approvals_request')).toHaveLength(1);
     expect(JSON.stringify(c.w.of('approvals_request'))).toContain('Hana Okafor');
     expect(c.w.of('delivery_place_order')).toEqual([]);

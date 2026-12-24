@@ -93,7 +93,7 @@ describe('gap 3: a draft with an old price', () => {
     });
     await w.prospect();
     await w.writes('What does it cost?');
-    await w.writes('We agree.');
+    await w.writes('We agree to the pilot.');
     const order = w.requests().at(-1)!;
     expect(order.action.kind).toBe('place_order');
     await w.event({ type: 'owner_message', text: 'The pilot now costs $1,800.' });
@@ -118,7 +118,7 @@ describe('gap 3: a draft with an old price', () => {
     await w.owner(w.requests().at(-1)!.ref, false);
     await w.owner(w.requests().at(-1)!.ref, true);
     expect(w.mails().at(-1)).toContain('$1,800 fixed');
-    await w.writes('We agree.');
+    await w.writes('We agree to the pilot.');
     const again = w.requests().at(-1)!;
     expect(again.action.kind).toBe('place_order');
     await w.owner(again.ref, true);

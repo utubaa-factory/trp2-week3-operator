@@ -30,6 +30,11 @@ export const Condition: z.ZodType<Condition> = z.lazy(() =>
   ]),
 );
 
+const Words = z.array(z.string().min(2)).min(1);
+/** Which words of a customer count as a clear yes. A sentence needs a verb and a thing, or one of `says`. */
+export const Agreement = z.object({ stage: z.string(), verbs: Words, things: Words, says: Words, unless: Words, asks: Words, yes: Words, first: Words }).strict();
+export type Agreement = z.infer<typeof Agreement>;
+
 export const Owner = z
   .object({
     id: Id,
@@ -47,9 +52,10 @@ export const Owner = z
         order_status: z.record(z.string()),
         set_by_agents: z.array(z.string()),
         from: z.record(z.array(z.string())),
+        agreement: Agreement,
       })
       .strict()
-      .refine((p) => [...p.closed, p.opted_out, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
+      .refine((p) => [...p.closed, p.opted_out, p.agreement.stage, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
     follow_up: z.object({ after_hours: z.array(z.number().positive()) }).strict(),
     approvals: z.object({ valid_hours: z.number().positive() }).strict(),
   })

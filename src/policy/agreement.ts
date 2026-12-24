@@ -1,0 +1,32 @@
+import type { Agreement } from '../registry/schemas.ts';
+import { plain } from './text.ts';
+
+const escape = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const has = (sentence: string, words: string[]): boolean => words.some((w) => new RegExp(`(?<![\\p{L}\\d])${escape(w)}(?![\\p{L}\\d])`, 'u').test(sentence));
+const starts = (sentence: string, words: string[]): boolean => words.some((w) => new RegExp(`^${escape(w)}(?![\\p{L}\\d])`, 'u').test(sentence));
+
+/** What the sender wrote themselves, sentence by sentence. Quoted mail below or between their lines is not theirs. */
+function sentences(text: string): string[] {
+  const own = plain(text).replace(/’/g, "'").toLowerCase().split(/^\s*on .{0,200}wrote:\s*$/m)[0]!;
+  return own
+    .split('\n')
+    .filter((line) => !/^\s*>/.test(line))
+    .join('\n')
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+const question = (s: string): boolean => /\?\W*$/.test(s);
+const names = (s: string, a: Agreement): boolean => has(s, a.verbs) && has(s, a.things);
+
+/**
+ * Do these words clearly say to start? A question, a condition or a maybe does not. A short yes counts only as the answer to
+ * our own question whether to start. When in doubt the answer is no: asking once more is cheap, a wrong order is not.
+ */
+export function clearlyAgrees(theirs: string, ourLast: string | null, a: Agreement): boolean {
+  const all = sentences(theirs);
+  const said = all.filter((s) => !question(s) && !has(s, a.unless) && !/n't(?![\p{L}\d])/u.test(s));
+  if (said.some((s) => has(s, a.says) || names(s, a))) return true;
+  const asked = ourLast !== null && sentences(ourLast).some((s) => question(s) && (names(s, a) || has(s, a.asks)));
+  return asked && !all.some((s) => has(s, a.first)) && said.some((s) => starts(s, a.yes));
+}

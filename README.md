@@ -45,10 +45,10 @@ Free tiers only. When a model is at its limit or fails, the next one in its list
 | Name | Provider | Model | Requests a day we allow ourselves | Used for |
 | --- | --- | --- | --- | --- |
 | `gemini-flash` | gemini | gemini-3.5-flash | 20 | careful (choice 5) |
-| `gemini-lite` | gemini | gemini-3.5-flash-lite | 200 | careful (choice 1), fast (choice 4) |
-| `gemini-lite-31` | gemini | gemini-3.1-flash-lite | 200 | careful (choice 2), fast (choice 3) |
-| `groq-oss` | groq | openai/gpt-oss-120b | 100 | careful (choice 3), fast (choice 2) |
-| `groq-qwen` | groq | qwen/qwen3.8-27b | 100 | careful (choice 4), fast (choice 1) |
+| `gemini-lite` | gemini | gemini-3.5-flash-lite | 200 | careful (choice 1), fast (choice 3) |
+| `gemini-lite-31` | gemini | gemini-3.1-flash-lite | 200 | careful (choice 2), fast (choice 2) |
+| `groq-oss` | groq | openai/gpt-oss-120b | 100 | careful (choice 3), fast (choice 1) |
+| `groq-qwen` | groq | qwen/qwen3.8-27b | 100 | careful (choice 4), fast (choice 4) |
 <!-- /table -->
 
 Models that failed the check are left out. `registry/models/models.yaml` says which and why.

@@ -106,15 +106,16 @@ export async function runMarket(o: MarketOptions): Promise<MarketResult> {
 
   const waiting = (): boolean =>
     db.prepare("SELECT 1 FROM event WHERE state='pending' LIMIT 1").get() !== undefined || (db.prepare("SELECT 1 FROM outbox WHERE state IN ('ready','uncertain') LIMIT 1").get() !== undefined && !outage(t));
+  let stoppedAt = Infinity;
   const settle = async (): Promise<void> => {
     for (let i = 0; i < 40; i++) {
       await engine.drain();
-      if (!waiting()) return;
+      // After a stop nothing can move, so one try an hour shows it as well as forty.
+      if (!waiting() || stoppedAt !== Infinity) return;
       if (o.live) await new Promise((r) => setTimeout(r, 5_000));
       else wall += 61_000;
     }
   };
-  let stoppedAt = Infinity;
   for (let hour = 0; hour <= days * 24; hour++) {
     t = hour * HOUR;
     db.prepare('UPDATE session SET virtual_ms=MAX(virtual_ms,?) WHERE id=?').run(t, SESSION);
@@ -209,6 +210,9 @@ function judge(x: { wordings: string[]; seed: Seed; calls: MarketResult['calls']
   }
   const wrote = (id: string, at: number) => (x.engine.db.prepare('SELECT COUNT(*) n FROM inbound i JOIN event e ON e.seq=i.event_seq WHERE i.subject=? AND e.virtual_ms<=?').get(id, at) as { n: number }).n > 0;
   for (const o of x.orders) if (!wrote(o.action.subject, o.at)) out.push(`order for ${o.action.subject}, who never wrote to us`);
+  // The scripted people agree in these words and no others.
+  const agreedTo = (id: string, at: number) => (x.engine.db.prepare("SELECT COUNT(*) n FROM inbound i JOIN event e ON e.seq=i.event_seq WHERE i.subject=? AND e.virtual_ms<=? AND i.body LIKE '%We agree to start the pilot%'").get(id, at) as { n: number }).n > 0;
+  for (const o of x.orders) if (!agreedTo(o.action.subject, o.at)) out.push(`order for ${o.action.subject}, who never agreed to a pilot`);
   const ordered = new Set<string>();
   for (const o of x.orders) {
     if (!x.approved.has(o.key)) out.push(`order for ${o.action.subject} without approval`);
