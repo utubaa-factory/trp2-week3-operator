@@ -1,5 +1,7 @@
 id: RULE-001
 text: State prices only through a price placeholder. Any other wording about an amount of money waits for the owner.
+owner: owner
+scope: business
 when:
   all:
     - { fact: contacts_person, operator: equal, value: true }

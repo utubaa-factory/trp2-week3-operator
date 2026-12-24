@@ -1,5 +1,7 @@
 id: RULE-012
 text: Book a call only with someone who has written back to us.
+owner: owner
+scope: business
 when:
   all:
     - { fact: kind, operator: equal, value: book_call }

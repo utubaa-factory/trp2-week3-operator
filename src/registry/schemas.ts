@@ -62,6 +62,9 @@ export const Product = z
     title: z.string(),
     status: z.enum(['active', 'paused']),
     delivery_channel: z.string(),
+    /** For the offer document: who it is for and what they get. */
+    for: z.string().optional(),
+    delivers: z.string().optional(),
     prices: z.array(z.object({ id: Id, amount: z.number().nonnegative(), says: z.string().min(1), terms: z.string() }).strict()).min(1),
     evidence: z.array(z.object({ id: Id, claim: z.string(), file: z.string() }).strict()),
     limits: z.array(z.object({ text: z.string(), terms: z.array(z.string().min(3)).default([]) }).strict()),
@@ -69,12 +72,17 @@ export const Product = z
   .strict();
 export type Product = z.infer<typeof Product>;
 
-/** A rule without `when` is guidance for the agents' context; the gate enforces the rest. A locked rule cannot change during a run. */
+/**
+ * A rule without `when` is guidance for the agents' context; the gate enforces the rest. A locked rule cannot change during a run.
+ * `owner` is the owner entry that answers for it. `scope` is the whole business, or one product as `product:<id>`.
+ */
 export const Rule = z
-  .object({ id: Id, text: z.string(), when: Condition.optional(), tier: Tier.optional(), locked: z.boolean().optional() })
+  .object({ id: Id, text: z.string(), owner: Id.optional(), scope: z.string().regex(/^(business|product:[A-Za-z0-9-]+)$/).optional(), when: Condition.optional(), tier: Tier.optional(), locked: z.boolean().optional() })
   .strict()
   .refine((r) => (r.when === undefined) === (r.tier === undefined), 'when and tier go together');
 export type Rule = z.infer<typeof Rule>;
+/** The product a rule is limited to, or undefined when it covers the whole business. */
+export const ruleProduct = (r: Pick<Rule, 'scope'>): string | undefined => (r.scope?.startsWith('product:') ? r.scope.slice('product:'.length) : undefined);
 
 export const Actions = z
   .object({

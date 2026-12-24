@@ -32,7 +32,7 @@ export const callLive: CallOne = async (m, req) => {
   } catch (e) {
     if (ToolChoiceViolationError.isInstance(e) && e.finishReason === 'length') throw new Error(`the reply was cut off at its limit of ${limit} tokens before a tool call`, { cause: e });
     // The provider's own words say which limit or rule was hit. Account ids do not belong in our records.
-    const why = APICallError.isInstance(e) ? `HTTP ${e.statusCode}: ${(e.responseBody ?? e.message).replace(/\borg_\w+/g, 'org_…').replace(/\s+/g, ' ').slice(0, 400)}` : '';
+    const why = APICallError.isInstance(e) ? `HTTP ${e.statusCode}: ${(e.responseBody ?? e.message).replace(/\b(org|user)_\w+/g, "$1_…").replace(/\s+/g, ' ').slice(0, 400)}` : '';
     if (APICallError.isInstance(e) && (e.statusCode === 429 || (e.statusCode ?? 0) >= 500)) {
       const after = Number(e.responseHeaders?.['retry-after']);
       throw new ProviderBusy(Number.isFinite(after) && after > 0 ? after * 1000 : null, why);

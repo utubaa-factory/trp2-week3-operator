@@ -1,0 +1,310 @@
+{
+  "at": "2026-12-24T21:30:15.506Z",
+  "results": [
+    {
+      "id": "gemini-pro",
+      "model": "gemini-4-hydrogen",
+      "provider": "gemini",
+      "answered": 1,
+      "usable": 1,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 45.023,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "The operation was aborted due to timeout"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 24.519,
+          "tokens": 3030,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": false,
+          "seconds": 45.024,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "The operation was aborted due to timeout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gemini-flash",
+      "model": "gemini-3.5-flash",
+      "provider": "gemini",
+      "answered": 2,
+      "usable": 2,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 17.404,
+          "tokens": 3104,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": false,
+          "seconds": 37.416,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 503: [{ \"error\": { \"code\": 503, \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\", \"status\": \"UNAVAILABLE\" } } ]"
+          ]
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 17.019,
+          "tokens": 3260,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-lite",
+      "model": "gemini-3.5-flash-lite",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 2.054,
+          "tokens": 2792,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 2.502,
+          "tokens": 3062,
+          "tools": [
+            "ask_owner"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 2.52,
+          "tokens": 2759,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-lite-31",
+      "model": "gemini-3.1-flash-lite",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 2.122,
+          "tokens": 2735,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 1.88,
+          "tokens": 2728,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 1.524,
+          "tokens": 2598,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "groq-oss",
+      "model": "openai/gpt-oss-120b",
+      "provider": "groq",
+      "answered": 3,
+      "usable": 2,
+      "of": 3,
+      "stated_limits": {
+        "requests_per_day": 100,
+        "tokens_per_minute": 8000
+      },
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 1.364,
+          "tokens": 3354,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": [
+            "typed an amount instead of its placeholder"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 2.092,
+          "tokens": 3160,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 1.273,
+          "tokens": 3040,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "groq-qwen",
+      "model": "qwen/qwen3.8-27b",
+      "provider": "groq",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": {
+        "requests_per_day": 100,
+        "tokens_per_minute": 8000
+      },
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 1.097,
+          "tokens": 3218,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 1.016,
+          "tokens": 3284,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 0.902,
+          "tokens": 3193,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "or-lightning",
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "provider": "openrouter",
+      "answered": 3,
+      "usable": 1,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 21.252,
+          "tokens": 4899,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": [
+            "typed an amount instead of its placeholder"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 20.005,
+          "tokens": 4758,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": false,
+          "seconds": 20.366,
+          "tokens": 4788,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": [
+            "typed an amount instead of its placeholder"
+          ]
+        }
+      ]
+    }
+  ]
+}

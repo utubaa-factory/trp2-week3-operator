@@ -2,6 +2,8 @@ id: delivery-harness
 title: Delivery Harness pilot
 status: active
 delivery_channel: factory_contract_v1
+for: Engineering teams with a backlog of small, well-described changes that never reach the top of the list.
+delivers: "Small changes, each delivered through a harness that asks the team's people what the ticket leaves out, checks a new version before it takes traffic, and records every delivery."
 prices:
   - { id: pilot, amount: 1500, says: fixed, terms: "fixed, up to 5 accepted changes over 2 weeks" }
   - { id: per-change-after-pilot, amount: 350, says: per accepted change after the pilot, terms: per accepted change after the pilot }

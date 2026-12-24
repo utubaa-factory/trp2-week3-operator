@@ -2,7 +2,7 @@ import type { Engine } from '../engine.ts';
 import { sha256 } from '../hash.ts';
 import { priceText } from '../policy/prices.ts';
 import { purposeOf } from './tools.ts';
-import type { Agent } from '../registry/schemas.ts';
+import { ruleProduct, type Agent } from '../registry/schemas.ts';
 
 export type ManifestEntry = { source: string; hash: string; tokens: number; budget: number; dropped: number };
 export type Built = { text: string; manifest: ManifestEntry[] };
@@ -47,7 +47,7 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
           ),
       };
     case 'rules':
-      return { fixed: true, items: registry.current(sessionId, 'rules', now).map((r) => `${r.id}: ${r.body.text}${r.body.tier ? ` [${r.body.tier}]` : ''}`) };
+      return { fixed: true, items: registry.current(sessionId, 'rules', now).map((r) => `${r.id}${ruleProduct(r.body) ? ` (only ${ruleProduct(r.body)})` : ''}: ${r.body.text}${r.body.tier ? ` [${r.body.tier}]` : ''}`) };
     case 'templates': {
       if (!p || crm.repliedSince(sessionId, p.id, 0)) return { fixed: true, items: ['They have written to us: answer with send_mail.'] };
       const purpose = purposeOf(engine, sessionId, p);

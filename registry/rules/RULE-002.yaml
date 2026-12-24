@@ -1,5 +1,7 @@
 id: RULE-002
 text: No discounts are approved. Any message that offers or states a percentage off waits for the owner.
+owner: owner
+scope: business
 when:
   all:
     - { fact: contacts_person, operator: equal, value: true }

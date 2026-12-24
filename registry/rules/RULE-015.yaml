@@ -1,5 +1,7 @@
 id: RULE-015
 text: Send one person at most 2 follow-ups in 7 days. A follow-up is a mail to someone who has not written since our last one. Customers who agreed to a pilot still get news about it.
+owner: owner
+scope: business
 when:
   all:
     - { fact: kind, operator: equal, value: send_mail }

@@ -1,5 +1,7 @@
 id: RULE-014
 text: A price or product change that the owner's words do not settle beyond doubt waits for a clear yes.
+owner: owner
+scope: business
 when:
   all:
     - { fact: kind, operator: equal, value: change_product }

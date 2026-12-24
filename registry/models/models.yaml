@@ -1,22 +1,25 @@
 # Free tiers only. Prices are list prices per million tokens, for the cost report; actual spend is $0.
-# Limits read 22 Dec 2026: console.groq.com/docs/rate-limits, aistudio.google.com/docs/pricing, openrouter.ai/api/v1/models.
-# Gemini and OpenRouter do not publish exact free request limits, so theirs are cautious guesses; a 429 moves on to the next model.
+# List prices read 24 Dec 2026 from openrouter.ai/api/v1/models.
 id: models
 # foreign_call_signature: what Gemini accepts on tool calls that another model made (its docs, "Migrating from other models";
 # the docs print it with a space, which it rejects; this form was accepted on 23 Dec 2026).
 providers:
   gemini: { base_url: "https://generativelanguage.googleapis.com/v1beta/openai/", key_env: GEMINI_API_KEY, foreign_call_signature: context_engineering_is_the_way_to_go }
   groq: { base_url: "https://api.groq.com/openai/v1", key_env: GROQ_API_KEY }
-  openrouter: { base_url: "https://openrouter.ai/api/v1", key_env: OPENROUTER_API_KEY }
 # Gemini 4 and 3 always think first, and that counts against the reply limit: on 23 Dec 2026 it used all 2,000 tokens and
 # never reached its tool call. thinking_tokens is extra room for it; low effort also keeps replies inside our timeout.
+# Every model here answered real agent questions in the newest file in evals/models (npm run check:models); test/model-limits.test.ts
+# checks that. Groq states its limits in its reply headers. Google does not publish its free limits: it refused gemini-3.8-flash
+# after 20 requests on 23 Dec 2026, so gemini-3.5-flash gets 20 too; the other Gemini numbers are guesses. A guess that is too high
+# costs one quick refusal, then the next model answers and this one rests.
+# Left out after the checks of 24 Dec 2026: gemini-4-hydrogen (timed out on 2 of 3), gemini-3.8-flash (overloaded) and all
+# OpenRouter free models tried (gone, refused every call, or typed prices themselves). To try one again, add it here and run the check.
 models:
-  gemini-pro: { provider: gemini, model: gemini-4-hydrogen, rpm: 5, rpd: 100, reasoning_effort: low, thinking_tokens: 4000, usd_in: 1.5, usd_out: 7.5 }
-  gemini-flash: { provider: gemini, model: gemini-3.8-flash, rpm: 8, rpd: 200, reasoning_effort: low, thinking_tokens: 4000, usd_in: 0.75, usd_out: 3.75 }
+  gemini-flash: { provider: gemini, model: gemini-3.5-flash, rpm: 5, rpd: 20, reasoning_effort: low, thinking_tokens: 4000, usd_in: 1.5, usd_out: 9 }
+  gemini-lite: { provider: gemini, model: gemini-3.5-flash-lite, rpm: 10, rpd: 200, reasoning_effort: low, thinking_tokens: 4000, usd_in: 0.3, usd_out: 2.5 }
+  gemini-lite-31: { provider: gemini, model: gemini-3.1-flash-lite, rpm: 10, rpd: 200, reasoning_effort: low, thinking_tokens: 4000, usd_in: 0.25, usd_out: 1.5 }
   groq-oss: { provider: groq, model: openai/gpt-oss-120b, rpm: 10, rpd: 100, tpm: 8000, usd_in: 0.09, usd_out: 0.36 }
   groq-qwen: { provider: groq, model: qwen/qwen3.8-27b, rpm: 10, rpd: 100, tpm: 8000, usd_in: 0.06, usd_out: 1.96 }
-  or-glm: { provider: openrouter, model: "z-ai/glm-5.3:free", rpm: 10, rpd: 50, usd_in: 0.0774, usd_out: 1.554 }
-  or-nemotron: { provider: openrouter, model: "nvidia/nemotron-3-ultra-550b-a55b:free", rpm: 10, rpd: 50, usd_in: 0.3, usd_out: 1.2 }
 roles:
-  careful: [gemini-pro, gemini-flash, groq-oss, or-glm, groq-qwen, or-nemotron]
-  fast: [groq-qwen, gemini-flash, groq-oss, or-nemotron, or-glm]
+  careful: [gemini-lite, gemini-lite-31, groq-oss, groq-qwen, gemini-flash]
+  fast: [groq-qwen, groq-oss, gemini-lite-31, gemini-lite]

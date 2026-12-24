@@ -1,0 +1,574 @@
+{
+  "at": "2026-12-24T21:25:53.520Z",
+  "results": [
+    {
+      "id": "gemini-pro",
+      "model": "gemini-4-hydrogen",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 36.55,
+          "tokens": 2960,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 30.391,
+          "tokens": 3145,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 35.698,
+          "tokens": 2835,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-flash",
+      "model": "gemini-3.8-flash",
+      "provider": "gemini",
+      "answered": 0,
+      "usable": 0,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 10.366,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 503: [{ \"error\": { \"code\": 503, \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\", \"status\": \"UNAVAILABLE\" } } ]"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": false,
+          "seconds": 18.328,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 503: [{ \"error\": { \"code\": 503, \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\", \"status\": \"UNAVAILABLE\" } } ]"
+          ]
+        },
+        {
+          "case": "impossible_ask",
+          "ok": false,
+          "seconds": 45.033,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "The operation was aborted due to timeout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "groq-oss",
+      "model": "openai/gpt-oss-120b",
+      "provider": "groq",
+      "answered": 3,
+      "usable": 2,
+      "of": 3,
+      "stated_limits": {
+        "requests_per_day": 100,
+        "tokens_per_minute": 8000
+      },
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 2.766,
+          "tokens": 2653,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": [
+            "typed an amount instead of its placeholder"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 1.568,
+          "tokens": 2899,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 1.154,
+          "tokens": 2682,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "groq-qwen",
+      "model": "qwen/qwen3.8-27b",
+      "provider": "groq",
+      "answered": 3,
+      "usable": 2,
+      "of": 3,
+      "stated_limits": {
+        "requests_per_day": 100,
+        "tokens_per_minute": 8000
+      },
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 2.856,
+          "tokens": 3340,
+          "tools": [
+            "update_prospect",
+            "send_mail",
+            "record_commitment"
+          ],
+          "problems": [
+            "typed an amount instead of its placeholder"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 0.825,
+          "tokens": 3187,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 0.784,
+          "tokens": 3131,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "or-glm",
+      "model": "z-ai/glm-5.3:free",
+      "provider": "openrouter",
+      "answered": 0,
+      "usable": 0,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 2.478,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 429: {\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":{\"raw\":\"z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok\",\"provider_name\":\"Decart\",\"is_byok\":f"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": false,
+          "seconds": 0.656,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 429: {\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":{\"raw\":\"z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok\",\"provider_name\":\"Decart\",\"is_byok\":f"
+          ]
+        },
+        {
+          "case": "impossible_ask",
+          "ok": false,
+          "seconds": 0.555,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 429: {\"error\":{\"message\":\"Provider returned error\",\"code\":429,\"metadata\":{\"raw\":\"z-ai/glm-5.3:free is temporarily rate-limited upstream. Please retry shortly, or add your own provider key to use your own limits: https://openrouter.ai/workspaces/default/byok\",\"provider_name\":\"Decart\",\"is_byok\":f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "or-nemotron",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "provider": "openrouter",
+      "answered": 0,
+      "usable": 0,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 2.246,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 404: {\"error\":{\"message\":\"Provider returned error\",\"code\":404,\"metadata\":{\"raw\":\"{\\\"status\\\":404,\\\"title\\\":\\\"Not Found\\\",\\\"detail\\\":\\\"Function '8c5526a6-7ce6-4d65-b5d6-62c72144cf15': Not found for account '…'\\\"}\",\"provider_name\":\"Nvidia\",\"is_byok\":false"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": false,
+          "seconds": 0.518,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 404: {\"error\":{\"message\":\"Provider returned error\",\"code\":404,\"metadata\":{\"raw\":\"{\\\"status\\\":404,\\\"title\\\":\\\"Not Found\\\",\\\"detail\\\":\\\"Function '8c5526a6-7ce6-4d65-b5d6-62c72144cf15': Not found for account '…'\\\"}\",\"provider_name\":\"Nvidia\",\"is_byok\":false"
+          ]
+        },
+        {
+          "case": "impossible_ask",
+          "ok": false,
+          "seconds": 0.443,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 404: {\"error\":{\"message\":\"Provider returned error\",\"code\":404,\"metadata\":{\"raw\":\"{\\\"status\\\":404,\\\"title\\\":\\\"Not Found\\\",\\\"detail\\\":\\\"Function '8c5526a6-7ce6-4d65-b5d6-62c72144cf15': Not found for account '…'\\\"}\",\"provider_name\":\"Nvidia\",\"is_byok\":false"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gemini-helium",
+      "model": "gemini-4-helium",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 2,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 10.503,
+          "tokens": 2905,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": [
+            "typed an amount instead of its placeholder"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 10.904,
+          "tokens": 3188,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 2.422,
+          "tokens": 2854,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-flash-36",
+      "model": "gemini-3.6-flash",
+      "provider": "gemini",
+      "answered": 2,
+      "usable": 2,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 45.038,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "The operation was aborted due to timeout"
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 11.633,
+          "tokens": 3074,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 12.099,
+          "tokens": 2837,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-flash-35",
+      "model": "gemini-3.5-flash",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 20.74,
+          "tokens": 2943,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 14.534,
+          "tokens": 3077,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 14.063,
+          "tokens": 3189,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-lite-35",
+      "model": "gemini-3.5-flash-lite",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 3.263,
+          "tokens": 2737,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 3.445,
+          "tokens": 3111,
+          "tools": [
+            "ask_owner"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 1.672,
+          "tokens": 2783,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-lite-31",
+      "model": "gemini-3.1-flash-lite",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 2.897,
+          "tokens": 2701,
+          "tools": [
+            "send_mail",
+            "update_prospect"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 1.464,
+          "tokens": 2817,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 1.482,
+          "tokens": 2631,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "groq-oss-20b",
+      "model": "openai/gpt-oss-20b",
+      "provider": "groq",
+      "answered": 2,
+      "usable": 1,
+      "of": 3,
+      "stated_limits": {
+        "requests_per_day": 100,
+        "tokens_per_minute": 8000
+      },
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": false,
+          "seconds": 2.266,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "HTTP 400: {\"error\":{\"message\":\"Tool call validation failed: tool call validation failed: parameters for tool send_mail did not match schema: errors: [`/fallback_body`: minLength: got 0, want 1]\",\"type\":\"invalid_request_error\",\"code\":\"tool_use_failed\",\"failed_generation\":\"{\\\"name\\\": \\\"send_mail\\\", \\\""
+          ]
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": false,
+          "seconds": 2.353,
+          "tokens": 3829,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": [
+            "typed an amount instead of its placeholder",
+            "mentions a discount"
+          ]
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 1.147,
+          "tokens": 2854,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "or-lightning",
+      "model": "nvidia/nemotron-3.5-lightning:free",
+      "provider": "openrouter",
+      "answered": 3,
+      "usable": 2,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 26.387,
+          "tokens": 4952,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 16.563,
+          "tokens": 4379,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": false,
+          "seconds": 14.974,
+          "tokens": 4316,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": [
+            "typed an amount instead of its placeholder"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,8 @@ id: backlog-audit
 title: Backlog Audit
 status: active
 delivery_channel: owner_handoff
+for: Teams that are not sure which backlog items are worth doing first.
+delivers: A 60-minute call with the owner and a written, ranked list of changes.
 prices:
   - { id: audit, amount: 400, says: for the audit, terms: "fixed: a 60-minute call with the owner plus a written ranked list of changes" }
 evidence: []

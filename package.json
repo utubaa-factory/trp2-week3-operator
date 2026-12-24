@@ -12,6 +12,8 @@
     "console": "tsx src/console/main.ts",
     "console:password": "tsx src/console/password.ts",
     "samples": "tsx src/world/samples.ts",
+    "check:models": "tsx --env-file-if-exists=.env sim/check-models.ts",
+    "docs": "tsx scripts/docs.ts",
     "market": "tsx --env-file-if-exists=.env sim/run.ts"
   },
   "devDependencies": {

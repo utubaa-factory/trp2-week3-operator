@@ -1,5 +1,7 @@
 id: RULE-007
 text: Never say or suggest the product does something its limits say it has not shown.
+owner: owner
+scope: business
 when:
   all:
     - { fact: contacts_person, operator: equal, value: true }

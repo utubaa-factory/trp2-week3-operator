@@ -5,7 +5,7 @@ import { Prices, render, withoutPrices, type Quote } from './prices.ts';
 import { Templates } from './templates.ts';
 import { plain } from './text.ts';
 import type { Registry } from '../registry/registry.ts';
-import { TIERS, type Condition, type Tier } from '../registry/schemas.ts';
+import { ruleProduct, TIERS, type Condition, type Tier } from '../registry/schemas.ts';
 import type { Db } from '../store/db.ts';
 
 /** One side effect an agent wants. `step` names it within its subject, so asking twice is the same action. */
@@ -186,6 +186,9 @@ export class Gate {
     };
     for (const r of rules) {
       if (!r.body.when || !r.body.tier) continue;
+      // An action that names no product is held to every product's rules.
+      const only = ruleProduct(r.body);
+      if (only && action.product_id && action.product_id !== only) continue;
       try {
         if (test(r.body.when, facts)) verdicts.push({ tier: r.body.tier, reason: `${r.id}: ${r.body.text}` });
       } catch (e) {

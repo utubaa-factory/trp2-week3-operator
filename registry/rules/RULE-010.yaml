@@ -1,4 +1,6 @@
 id: RULE-010
 text: A mail rewritten because a price changed waits for the owner if it states a price.
+owner: owner
+scope: business
 when: { fact: reprices, operator: equal, value: true }
 tier: wait_for_owner

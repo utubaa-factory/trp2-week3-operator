@@ -1,5 +1,7 @@
 id: RULE-013
 text: Someone who has not written to us gets only wording the owner approved as a template. New wording waits for the owner.
+owner: owner
+scope: business
 when:
   all:
     - { fact: kind, operator: equal, value: send_mail }
