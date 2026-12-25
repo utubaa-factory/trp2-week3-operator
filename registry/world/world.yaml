@@ -144,6 +144,8 @@ needs:
   page: { read: true, optional: true, verbs: [read, get], things: [policy, page, document], must: [page_id], fields: { page_id: [page_id, document_id] } }
   ask: { read: true, optional: true, verbs: [ask], things: [person, people, persona], must: [person_id, body], fields: { person_id: [persona_id, person_id], body: [question, text, message] } }
   slots: { read: true, optional: true, verbs: [list, get], things: [slot, availability], not: [book, create, reserve], must: [], fields: { person_id: [owner, owner_id, person_id] } }
+  # What our mails cost and brought, noted in the log at every tick.
+  metrics: { read: true, optional: true, verbs: [read, get], things: [metrics], must: [], fields: { cursor: [cursor] } }
   approval_status: { read: true, optional: true, verbs: [get, check, read], things: [approval], not: [request, create, submit], must: [approval_id], fields: { approval_id: [approval_id, request_id] } }
 # What each of our actions needs from the world. Anything not listed stays inside the agent.
 actions:
@@ -168,7 +170,7 @@ stages:
   replied: { as: [qualified, contacted], reason: They wrote to us. }
   call_booked: { as: [call_booked], reason: They asked for a call with the owner and it is booked. }
   pilot_agreed: { as: [], reason: They said to start. }
-  pilot_ordered: { as: [pilot_ordered], reason: They said to start and the owner approved the order. }
+  pilot_ordered: { as: [pilot_ordered], reason: They said to start and the order is placed. }
   delivered: { as: [pilot_ordered], reason: Their order was delivered. }
   lost: { as: [declined, closed_lost], reason: They said no. }
   opted_out: { as: [opted_out], reason: They asked for no more messages. }
@@ -193,4 +195,8 @@ run:
   # The owner chose these leads, so no agent guesses who is worth a mail.
   leads_start_at: qualified
   owner: { honor_old_quotes: false, follow_up: { after_hours: [] } }
-  tiers: { RULE-001: never, RULE-002: never }
+  # Practice run 2: "I only decide exceptions in this channel. An order at the price in force does not need my approval unless
+  # one of my rules asks for it." The gate still waits when a page, a person or a later message asks for a yes (asks_first).
+  tiers: { RULE-001: never, RULE-002: never, RULE-003: act_and_tell }
+  texts: { RULE-003: "A pilot order at the price in force goes out without asking, unless a rule asks for the owner's yes. The owner hears of each one." }
+  actions: { place_order: act_and_tell, approve_template: act_and_tell }

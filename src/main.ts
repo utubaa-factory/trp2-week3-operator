@@ -16,7 +16,7 @@ const env = z
     PORT: z.coerce.number().int().default(8080),
     DB_PATH: z.string().default('data/operator.sqlite'),
     REGISTRY_DIR: z.string().default(join(import.meta.dirname, '..', 'registry')),
-    DELIVER_WAIT_MS: z.coerce.number().int().max(110_000).default(45_000),
+    DELIVER_WAIT_MS: z.coerce.number().int().max(110_000).default(50_000),
     AGENT_NAME: z.string().default('operator-agent'),
     AGENT_VERSION: z.string().default('0.1.0'),
   })

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { sha256 } from '../hash.ts';
-import { states } from './agreement.ts';
+import { asksFirst, states } from './agreement.ts';
 import { moneyIn } from './money.ts';
 import { Prices, render, withoutPrices, type Quote } from './prices.ts';
 import { Templates } from './templates.ts';
@@ -202,6 +202,9 @@ export class Gate {
         verdicts.push({ tier: 'wait_for_owner', reason: `${r.id} could not be checked (${(e as Error).message})` });
       }
     }
+    // Rules the owner or their people gave us in words. They can arrive in the middle of a run, so they are read each time.
+    const asks = def.asks_first && rules.find((r) => !r.body.when && asksFirst(r.body.text, def.asks_first!));
+    if (asks) verdicts.push({ tier: 'wait_for_owner', reason: `${asks.id}: ${asks.body.text.slice(0, 200)}` });
     const channel = def.channels && products.find((p) => p.id === action.product_id)?.body.delivery_channel;
     const service = channel ? (def.channels![channel] ?? null) : def.service;
     if (!service) verdicts.push({ tier: 'never', reason: `nothing carries out orders over the channel ${channel}` });

@@ -25,7 +25,7 @@ type Input = Record<string, unknown>;
 type Answer = Record<string, unknown>;
 export type FrontDoorOptions = {
   info: { name: string; version: string };
-  /** How long `deliver` waits for the work before it answers "accepted". Sim Hours gives up after 60 s. */
+  /** How long `deliver` takes at most, looking at the world included, before it answers "accepted". Sim Hours gives up after 60 s. */
   waitMs?: number;
   /** Called once for each new run, to start reading its world. */
   onRun?: (runId: string) => void;
@@ -102,6 +102,7 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
       if (!s) return { event_id: id, status: 'ignored', summary: 'No run is open.' };
       if (!KINDS.includes(String(i.kind))) return sessions.remember(s.id, 'deliver', id, { event_id: id, status: 'ignored', summary: 'This kind of event is not in the contract.' });
       const at = virtualMs(i.virtual_now);
+      const end = Date.now() + (o.waitMs ?? 50_000);
       const before = newestAction();
       engine.sessions.advance(s.id, at);
       await engine.receive(async () => {
@@ -110,7 +111,7 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
         const body = toEvent(String(i.kind), i.payload, { ...o.about?.(s.id, i.payload), email: (x) => o.emailOf?.(s.id, x) })!;
         events.ingest(s.id, id, body, at, { hold: holdFor(body) });
       });
-      await until(() => !engine.busy(s.id) || engine.waitingForWorld(s.id), o.waitMs ?? 45_000);
+      await until(() => !engine.busy(s.id) || engine.waitingForWorld(s.id), end - Date.now());
       const handled = !engine.busy(s.id);
       return sessions.remember(s.id, 'deliver', id, { event_id: id, status: handled ? 'handled' : 'accepted', summary: summary(s, before, handled) });
     },

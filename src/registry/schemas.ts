@@ -38,6 +38,9 @@ export type Agreement = z.infer<typeof Agreement>;
 /** Words that state something as a fact. `unless`: a sentence with one of these does not state it. */
 const Statement = z.object({ says: Words, unless: Words }).strict();
 export type Statement = z.infer<typeof Statement>;
+/** How a rule in plain words asks for a yes first: one sentence with a demand, a word for approval and the thing, and none of `unless`. */
+const AsksFirst = z.object({ demands: Words, approval: Words, things: Words, unless: Words }).strict();
+export type AsksFirst = z.infer<typeof AsksFirst>;
 /** The chance that someone who enters a stage reaches `target` within `within_days`. `prior` is a guess worth `prior_weight` real outcomes. */
 const Forecasts = z.object({ target: z.string(), within_days: z.number().positive(), prior_weight: z.number().positive(), prior: z.record(z.number().min(0).max(1)) }).strict();
 
@@ -107,7 +110,9 @@ export const ruleProduct = (r: Pick<Rule, 'scope'>): string | undefined => (r.sc
 export const Actions = z
   .object({
     id: Id,
-    actions: z.record(z.object({ tier: Tier, contacts_person: z.boolean(), service: z.string(), channels: z.record(z.string()).optional(), if_yes: z.string().optional(), if_no: z.string().optional() }).strict()),
+    actions: z.record(z.object({ tier: Tier, contacts_person: z.boolean(), service: z.string(), channels: z.record(z.string()).optional(), if_yes: z.string().optional(), if_no: z.string().optional(),
+      /** Waits for the owner whenever a rule in force says so in words, whatever the tier. */
+      asks_first: AsksFirst.optional() }).strict()),
   })
   .strict();
 export type Actions = z.infer<typeof Actions>;
@@ -176,7 +181,7 @@ export const WorldNeeds = z
     questions: z.array(z.string().max(500)).default([]),
     distrust: z.array(z.string().min(3)).default([]),
     /** What a world with its own products and people changes in our entries. */
-    run: z.object({ delivery_channel: z.string(), leads_start_at: z.string().optional(), owner: z.record(z.unknown()).default({}), tiers: z.record(Tier).default({}) }).strict().optional() })
+    run: z.object({ delivery_channel: z.string(), leads_start_at: z.string().optional(), owner: z.record(z.unknown()).default({}), tiers: z.record(Tier).default({}), texts: z.record(z.string()).default({}), actions: z.record(Tier).default({}) }).strict().optional() })
   .strict()
   .refine((w) => Object.values(w.actions).every((n) => w.needs[n]), 'an action needs something that is not described');
 export type WorldNeeds = z.infer<typeof WorldNeeds>;

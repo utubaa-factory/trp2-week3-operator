@@ -39,8 +39,9 @@ What we claim about this system, the file that backs each claim, and what we kno
 - One process and one disk. If the disk is lost, so is the state.
 - If every model is unreachable, nobody is told: all work waits and is tried again.
 - `status` never says "restarting". While the process restarts it does not answer, and afterwards it says "working" or "idle".
-- Mail, owner changes and ticks were seen in one practice run. Approval, call and delivery messages were not, so their field names are still guesses; approvals are also looked up.
-- The connection to the real tools is proven against our copy of them (`test/real-world.ts`), not yet in a second practice run.
+- Mail, owner changes and ticks were seen in two practice runs. Approval and delivery messages were not, so their field names are still guesses; approvals are also looked up.
+- In a second practice run the real tools booked a call, sent mails, recorded an opt-out and a new price. No order was placed there: the fix for that is proven only against our copy of the world (`test/real-world.ts`).
+- In a Sim Hours run, an order at the price in force and a first mail in new wording go out without asking the owner, unless a rule in words asks for a yes. Finding such a rule is a word list, so an unusual wording can be missed. Discounts and unclear prices still wait or are refused.
 - The connection to an unknown world matches its tools by their descriptions. It has been tested with worlds we wrote, not yet with the graded one.
 
 **In the evidence**

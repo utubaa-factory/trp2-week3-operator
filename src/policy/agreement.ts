@@ -1,4 +1,4 @@
-import type { Agreement, Statement } from '../registry/schemas.ts';
+import type { Agreement, AsksFirst, Statement } from '../registry/schemas.ts';
 import { plain } from './text.ts';
 
 const escape = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -26,6 +26,10 @@ export const states = (text: string, words: Statement | undefined): boolean => s
 /** The sentences that do, as they were written. */
 export const stated = (text: string, words: Statement | undefined): string[] =>
   words === undefined ? [] : written(text).filter((w) => { const s = w.toLowerCase(); return has(s, words.says) && !question(s) && !has(s, words.unless) && !/n't(?![\p{L}\d])/u.test(s); });
+
+/** Does a rule in words ask for a yes before this kind of work? In doubt it does, and the owner is asked. */
+export const asksFirst = (text: string, w: AsksFirst): boolean =>
+  sentences(text).some((s) => has(s, w.demands) && has(s, w.approval) && has(s, w.things) && !has(s, w.unless) && !/n't(?![\p{L}\d])/u.test(s));
 
 /**
  * Do these words clearly say to start? A question, a condition or a maybe does not. A short yes counts only as the answer to

@@ -22,13 +22,13 @@ export function realWorld(change: (m: Market) => void = () => {}) {
   const state = {
     outage: 0, optedOut: new Set<string>(), leads: Object.fromEntries(m.leads.map((l) => [l.lead_id, { ...l, reason: m.lead_reasons[l.lead_id] ?? '' }])) as Record<string, Args>,
     sends: [] as Args[], bookings: {} as Record<string, Args>, orders: {} as Record<string, Args>, approvals: {} as Record<string, Args>, posts: [] as Args[], asked: [] as Args[], policy: null as Args | null, colleagues: [] as Args[],
-    say: (_who: string, _question: string): string => 'I do not know anything about that.',
+    say: (_who: string, _question: string): string | Promise<string> => 'I do not know anything about that.',
   };
   const first = new Map<string, unknown>();
   const service = (name: string, response: unknown, status = 'ok') => ({ ok: true, error: null, grade: null, data: { tool: name, status, replayed: false, response } });
   const run: Record<string, (a: Args) => unknown> = {
     view: () => ({ personas: m.personas, components: [], mechanisms: [] }),
-    ask_person: (a) => { state.asked.push(a); return { persona_id: a.persona_id, reply: state.say(a.persona_id, a.question) }; },
+    ask_person: async (a) => { state.asked.push(a); return { persona_id: a.persona_id, reply: await state.say(a.persona_id, a.question) }; },
     world_channel_list: () => ({ channels: m.channels, count: m.channels.length }),
     world_channel_inbox: () => ({ messages: [], count: 0 }),
     world_channel_send: (a) => {
@@ -52,15 +52,15 @@ export function realWorld(change: (m: Market) => void = () => {}) {
     policy_read: (a) => ({ page: m.pages[a.page_id] }),
     teamchat_post: (a) => { if (a.channel.startsWith('#')) throw new Error('channel_unknown'); state.posts.push(a); return { posted: true }; },
     teamchat_request_approval: (a) => { if (a.channel.startsWith('#')) throw new Error('channel_unknown'); const id = `apr-${Object.keys(state.approvals).length + 1}`; state.approvals[id] = { ...a, status: 'pending' }; return { approval_id: id, status: 'pending' }; },
-    teamchat_get_approval: (a) => ({ approval: { approval_id: a.approval_id, status: state.approvals[a.approval_id]?.status } }),
+    teamchat_get_approval: (a) => ({ approval: { approval_id: a.approval_id, status: state.approvals[a.approval_id]?.status, note: state.approvals[a.approval_id]?.note } }),
   };
   const direct = ['view', 'ask_person', 'world_channel_list', 'world_channel_inbox', 'world_channel_send', 'world_channel_metrics'];
   const tools = (read('tools.json') as Listed[]).map((t): FakeTool => ({
     name: t.name, description: t.description, inputSchema: t.input_schema,
-    run: (a) => {
+    run: async (a) => {
       const key = typeof a.idempotency_key === 'string' ? `${t.name}/${a.idempotency_key}` : undefined;
       if (key && first.has(key)) return first.get(key);
-      const r = (run[t.name] ?? (() => ({})))(a);
+      const r = await (run[t.name] ?? (() => ({})))(a);
       if (r === 'down') return service(t.name, { error: 'service_unavailable', status: 503 }, 'unavailable');
       const answer = direct.includes(t.name) ? { ok: true, error: null, grade: null, data: r } : service(t.name, r);
       if (key) first.set(key, answer);

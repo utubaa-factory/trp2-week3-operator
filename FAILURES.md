@@ -66,6 +66,16 @@ Our own market could not show these, because we had guessed what the outside wor
 
 Two rehearsals with real models against that copy then found four more: a lead ruled out by a guess, a first mail on top of an answer, a mail to someone whose opt-out had just arrived, and late news that undid an opt-out in the CRM. Each has a test in the same file.
 
+**The second practice run on Sim Hours**
+
+| What happened | What we changed | Kept fixed by |
+|---|---|---|
+| A customer said to start, and no order was placed. We asked the owner, who wrote that an order at the price in force needs no approval. | In such a run the order goes out and the owner is told. It still waits if a page, a person or a later message asks for a yes. | `test/market-week.test.ts` |
+| The owner's reason for the no never reached the agent | A looked-up answer brings its note along | `test/market-week.test.ts` |
+| Only 3 of 11 questions were asked, because people take about 20 seconds each and we asked one after another | They are asked side by side. An answer that comes late still becomes a rule. | `test/market-week.test.ts` |
+| Someone who wrote in the first seconds was known only by an id, without name or company | People are stored before any mail is handled | `test/market-week.test.ts` |
+| `deliver` could take longer than its limit, because looking at the world was not counted | The limit covers everything | `test/market-week.test.ts` |
+
 **In earlier single tries**
 
 | What happened | What we changed | Kept fixed by |

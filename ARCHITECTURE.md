@@ -25,7 +25,7 @@ Each agent is one file in `registry/agents/`: role, goal, instructions, tools, c
 1. A new prospect starts `research`, which sets the stage to `qualified` or `not_a_fit`.
 2. `qualified` starts `outreach`. A person who has not written to us gets only wording the owner approved.
 3. Their reply starts `conversation`, which answers, books a call or sets `pilot_agreed`.
-4. `pilot_agreed` starts `pilot`, which proposes one order. The owner approves it.
+4. `pilot_agreed` starts `pilot`, which proposes one order. Rules decide whether it waits.
 5. A message from the owner starts `lead`, the only agent that can record a price or a rule.
 
 **Code decides what is certain.** Plain requests to stop, duplicate events, follow-up dates and stage moves need no model (`src/agents/team.ts`). A pilot counts as agreed only if the customer's own words clearly say to start (`src/policy/agreement.ts`). If an agent then forgets the order, or leaves a question unanswered, code proposes the order or asks the owner.

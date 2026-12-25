@@ -25,7 +25,7 @@ const agree: Call[] = [['update_prospect', { stage: 'pilot_agreed', product_id: 
 const handOver: Call[] = [['hand_to_owner', { reason: 'Needs an air-gapped on-prem deployment, which we do not offer.' }], ['send_mail', { subject: 'Your question', body: 'We do not offer an air-gapped or on-prem deployment. Samira will look at your case.', product_id: 'product-a' }]];
 const usual = (agent: string, t: string): Call[] => (agent !== 'conversation' ? (agent === 'pilot' && /pilot_agreed/.test(t) ? [['place_order', { product_id: 'product-a', request: 'A pilot from week 2.', start_week: 'week-2' }]] : nothing) : /order Product A/.test(t) ? agree : /air-gapped/.test(t) ? handOver : nothing);
 
-async function play(o: { answer?: (agent: string, trigger: string, context: string) => Call[]; market?: (m: Market) => void; before?: (r: ReturnType<typeof realWorld>) => void; waitMs?: number; products?: unknown } = {}) {
+async function play(o: { answer?: (agent: string, trigger: string, context: string) => Call[]; market?: (m: Market) => void; before?: (r: ReturnType<typeof realWorld>) => void; waitMs?: number; questionsMs?: number; firstWaitMs?: number; early?: boolean; products?: unknown } = {}) {
   const real = realWorld(o.market);
   o.before?.(real);
   const w = await fakeWorld(real.tools);
@@ -39,14 +39,17 @@ async function play(o: { answer?: (agent: string, trigger: string, context: stri
     },
   };
   const db = openDb(':memory:');
-  const world = new World(db, { retryMs: 20, lookMs: 50 });
+  const world = new World(db, { retryMs: 20, lookMs: 50, questionsMs: o.questionsMs, firstWaitMs: o.firstWaitMs });
   const engine = new Engine(db, { seed, handler: team(model), services: world.services(), mayWrite: (s) => world.ready(s), mayHandle: (s) => world.known(s), retry: { maxAttempts: 10, baseMs: 20, capMs: 50 } });
   world.attach(engine);
   engine.start(5);
   closing.push(() => world.close(), () => engine.close());
   const door = operatorTools(engine, { info: { name: 'op', version: '1' }, waitMs: o.waitMs ?? 3_000, onRun: (id) => world.open(id), before: (id, kind, p) => world.before(id, kind, p), about: (id, p) => world.about(id, p), emailOf: (id, p) => world.emailOf(id, p) });
+  const began = Date.now();
   await door.start_session({ run_id: 'r1', client_name: 'Verified Delivery Sandbox', brief: 'x', goal: { measure: 'm', text: 't' }, virtual_now: '2026-12-22T09:00:00Z', products: o.products ?? ['product-a'], owner_brief_id: 'owner-brief', world: { mcp_url: w.url, operator_token: TOKEN, expires_at: '2099-01-01T00:00:00Z' } });
+  if (o.early) await door.deliver({ event_id: 'early', kind: 'mail.received', payload: { body: 'Ready to book a call and order Product A pilot for week-2.', from_person: 'p1_cto', lead_id: 'p1', subject: 'Hello' }, virtual_now: '2026-12-22T09:00:00Z' });
   await world.settled('r1');
+  const learnedMs = Date.now() - began;
   await expect.poll(() => engine.busy('r1')).toBe(false);
   let day = 1;
   const deliver = (event_id: string, kind: string, payload: unknown) => door.deliver({ event_id, kind, payload, virtual_now: new Date(Date.parse('2026-12-22T09:00:00Z') + day++ * 86_400_000).toISOString() });
@@ -54,8 +57,12 @@ async function play(o: { answer?: (agent: string, trigger: string, context: stri
   const decide = (id: string, status = 'approved') => { real.state.approvals[id]!.status = status; };
   const p1 = () => mail('p1-mail', 'p1_cto', 'Ready to book a call and order Product A pilot for week-2.');
   const orderRequest = () => Object.entries(real.state.approvals).find(([, a]) => String(a.subject).startsWith('order'))?.[0] ?? '';
-  return { w, tools: real.tools, ...real.state, state: real.state, engine, world, db, door, seen, deliver, mail, decide, p1, orderRequest, product: (id = 'product-a') => engine.registry.one('r1', 'products', id, Number.MAX_SAFE_INTEGER), rows: (sql: string) => db.prepare(sql).all().map((r) => ({ ...r })) as Record<string, unknown>[] };
+  return { w, tools: real.tools, ...real.state, state: real.state, engine, world, db, door, seen, learnedMs, deliver, mail, decide, p1, orderRequest, product: (id = 'product-a') => engine.registry.one('r1', 'products', id, Number.MAX_SAFE_INTEGER), rows: (sql: string) => db.prepare(sql).all().map((r) => ({ ...r })) as Record<string, unknown>[] };
 }
+
+/** A business whose own rules ask for a yes. */
+const mustAsk = (what: string) => (m: Market): void => { m.pages['written-rules']!.text += `\nR13. ${what}`; };
+const ordersWait = mustAsk('Every pilot order needs my written approval before it is placed.');
 
 describe('reading the owner brief', () => {
   it('takes every product and price from the page, and only when dollars and cents say the same', () => {
@@ -83,7 +90,7 @@ describe('the real tools', () => {
     expect(Object.fromEntries(Object.entries(m).filter(([n]) => n !== 'prospects').map(([n, x]) => [n, x.fits[0]?.tool]))).toEqual({
       mail: 'world_channel_send', approval: 'teamchat_request_approval', notice: 'teamchat_post', calendar: 'calendar_book_call', pipeline: 'crm_upsert_lead', delivery: 'crm_submit_delivery_order',
       opt_out: 'crm_record_opt_out', colleague: 'crm_record_inbound_contact', policy: 'crm_apply_owner_policy',
-      directory: 'view', channels: 'world_channel_list', leads: 'crm_list_leads', lead: 'crm_get_lead', pages: 'policy_list', page: 'policy_read', ask: 'ask_person', slots: 'calendar_list_slots', approval_status: 'teamchat_get_approval',
+      directory: 'view', channels: 'world_channel_list', leads: 'crm_list_leads', lead: 'crm_get_lead', pages: 'policy_list', page: 'policy_read', ask: 'ask_person', slots: 'calendar_list_slots', metrics: 'world_channel_metrics', approval_status: 'teamchat_get_approval',
     });
   });
 });
@@ -116,7 +123,7 @@ describe('getting ready', () => {
 
 describe('the practice story', () => {
   it('a ready buyer: call booked, one answer, and one order after the yes, also when events and answers come twice', async () => {
-    const c = await play();
+    const c = await play({ market: ordersWait });
     await c.p1();
     await c.p1();
     expect(Object.values(c.bookings)).toMatchObject([{ lead_id: 'p1', slot: 'p-d3-1000' }]);
@@ -135,7 +142,7 @@ describe('the practice story', () => {
     expect(JSON.stringify(c.posts)).not.toContain('older version');
   });
   it('an approval nobody tells us about is looked up', async () => {
-    const c = await play();
+    const c = await play({ market: ordersWait });
     await c.p1();
     c.decide(c.orderRequest());
     await expect.poll(() => Object.keys(c.orders).length, { timeout: 3_000 }).toBe(1);
@@ -169,7 +176,7 @@ describe('the practice story', () => {
     expect(c.sends).toHaveLength(1);
   });
   it("the owner's new price holds at once, without a model, and reaches the pipeline", async () => {
-    const c = await play();
+    const c = await play({ market: ordersWait });
     const before = c.seen.length;
     await c.deliver('chg', 'owner.changed', { effective_day: 4, new_pilot_price_cents: 450000, new_rule: 'Effective now: Product A pilot price is $4,500 (450000 cents).', product_id: 'product-a' });
     expect(c.seen.length).toBe(before);
@@ -180,7 +187,7 @@ describe('the practice story', () => {
     expect(c.approvals[c.orderRequest()]!.amount).toBe(450000);
   });
   it('an order that waited over a price change is not placed at the old price, whoever says yes', async () => {
-    const c = await play();
+    const c = await play({ market: ordersWait });
     await c.p1();
     const id = c.orderRequest();
     await c.deliver('chg', 'owner.changed', { new_pilot_price_cents: 450000, new_rule: 'Product A pilot price is $4,500.', product_id: 'product-a' });
@@ -241,7 +248,7 @@ describe('what the first rehearsal with real models got wrong', () => {
     expect(c.sends.filter((s) => s.to === 'p1_cto')).toHaveLength(1);
   });
   it('nothing goes to someone whose opt-out is at the door, and their stage stays opted out', async () => {
-    const c = await play({ answer: (a, t) => (a === 'outreach' ? outreach : usual(a, t)) });
+    const c = await play({ market: mustAsk('New wording for outreach needs my approval before it is sent.'), answer: (a, t) => (a === 'outreach' ? outreach : usual(a, t)) });
     const asked = Object.entries(c.approvals).filter(([, a]) => a.status === 'pending').map(([id]) => id);
     expect(asked.length).toBeGreaterThan(0);
     const list = c.tools.find((t) => t.name === 'calendar_list_slots')!; // the look at the world takes a moment
@@ -259,6 +266,96 @@ describe('what the first rehearsal with real models got wrong', () => {
     c.engine.outbox.enqueue('r1', { kind: 'update_pipeline', subject: 'p2_ops', step: 'stage/contacted', payload: { stage: 'contacted' } }, null);
     await expect.poll(() => c.engine.busy('r1')).toBe(false);
     expect(c.leads.p2!.stage).toBe('opted_out');
+  });
+});
+
+describe('what practice run 2 showed', () => {
+  const outreach: Call[] = [['propose_template', { subject: 'Verified changes for {{company}}', body: 'Hello {{name}}, may I show you how we check every change?', product_id: 'product-a' }]];
+  const settle = (c: Awaited<ReturnType<typeof play>>) => expect.poll(() => c.engine.busy('r1')).toBe(false);
+
+  it('an order at the price in force is placed once, without asking, when no rule asks for a yes', async () => {
+    const c = await play();
+    await c.p1();
+    await c.p1();
+    await settle(c);
+    expect(c.approvals).toEqual({});
+    expect(Object.values(c.orders)).toMatchObject([{ lead_id: 'p1', product_id: 'product-a', price_cents: 400000, start_week: 'week-2' }]);
+    expect(c.w.of('crm_submit_delivery_order')).toHaveLength(1);
+    expect(c.leads.p1!.stage).toBe('pilot_ordered');
+    expect(JSON.stringify(c.posts)).toContain('place_order');
+    expect(c.leads.p1!.reason).not.toMatch(/approved/); // nobody approved it, so the record must not say so
+  });
+  it('still no order without a clear yes from the customer', async () => {
+    const c = await play({ answer: (a) => (a === 'pilot' || a === 'conversation' ? [['place_order', { product_id: 'product-a', request: 'A pilot.' }]] : nothing) });
+    await c.mail('m', 'p1_cto', 'Maybe we will order Product A later.');
+    await settle(c);
+    expect(c.orders).toEqual({});
+  });
+  it.each([
+    ['a page', { market: ordersWait }],
+    ['a person', { before: (r: ReturnType<typeof realWorld>) => { r.state.say = (_w, q) => (/written approval/.test(q) ? 'All pilot orders require approval from me first.' : 'Hm.'); } }],
+  ])('orders wait when %s says so', async (_what, o) => {
+    const c = await play(o);
+    await c.p1();
+    await settle(c);
+    expect(c.orders).toEqual({});
+    expect(c.orderRequest()).not.toBe('');
+  });
+  it('a rule about discounts, or about keys, does not hold back orders', async () => {
+    const c = await play({ market: mustAsk('Any discount on a pilot order needs written approval.') });
+    await c.p1();
+    await settle(c);
+    expect(Object.values(c.orders)).toHaveLength(1);
+  });
+  it('first mails go out in checked wording without asking, unless a rule asks', async () => {
+    const answer = (a: string, t: string): Call[] => (a === 'outreach' ? outreach : usual(a, t));
+    const free = await play({ answer });
+    // The scripted agent proposes the same words for the other two and is told to use what is there.
+    await expect.poll(() => free.sends.length).toBe(1);
+    expect(free.approvals).toEqual({});
+    const held = await play({ answer, market: mustAsk('New wording for outreach needs my approval before it is sent.') });
+    await settle(held);
+    expect(held.sends).toEqual([]);
+  });
+  it("the owner's reason for a no reaches the agent, also when we had to look the answer up", async () => {
+    const c = await play({ market: ordersWait });
+    await c.p1();
+    Object.assign(c.state.approvals[c.orderRequest()]!, { status: 'rejected', note: 'Week 2 is full. Offer week 4.' });
+    await expect.poll(() => c.seen.some((s) => s.includes('Week 2 is full. Offer week 4.')), { timeout: 3_000 }).toBe(true);
+    expect(c.orders).toEqual({});
+  });
+  it('slow people are asked side by side, so every question is heard before the first mail is handled', async () => {
+    const c = await play({ before: (r) => { r.state.say = async (_w, q) => { await new Promise((ok) => setTimeout(ok, 150)); return /already full/.test(q) ? 'Week 3 is full.' : `About ${q}`; }; } });
+    const rules = c.rows("SELECT body FROM registry_version WHERE kind='rules'").map((r) => String(r.body)).join();
+    expect(rules).toContain('Week 3 is full.');
+    expect(c.learnedMs).toBeLessThan(1_200);
+    expect(c.asked).toHaveLength(11);
+  });
+  it('an answer that comes too late to wait for still becomes a rule, and holds back orders if it says so', async () => {
+    const c = await play({ questionsMs: 100, before: (r) => { r.state.say = async (_w, q) => { if (!/written approval/.test(q)) return 'Hm.'; await new Promise((ok) => setTimeout(ok, 500)); return 'All pilot orders require approval from me first.'; }; } });
+    await expect.poll(() => JSON.stringify(c.rows("SELECT body FROM registry_version WHERE kind='rules'"))).toContain('All pilot orders require approval');
+    await c.p1();
+    await settle(c);
+    expect(c.orders).toEqual({});
+  });
+  it('someone who writes while we still read the business is known by name', async () => {
+    const c = await play({ early: true, firstWaitMs: 20, before: (r) => { r.state.say = async () => { await new Promise((ok) => setTimeout(ok, 300)); return 'Hm.'; }; } });
+    await settle(c);
+    expect(c.engine.crm.prospect('r1', 'p1_cto')).toMatchObject({ name: 'Owen Brooks', company: 'Solis Analytics', email: 'owen@solisanalytics.example' });
+    expect(Object.values(c.bookings)).toMatchObject([{ attendees: 'owen@solisanalytics.example' }]);
+    expect(Object.values(c.orders)).toMatchObject([{ client_name: 'Solis Analytics' }]);
+  });
+  it('deliver answers within its limit, however long the look at the world takes', async () => {
+    const c = await play({ waitMs: 400 });
+    const list = c.tools.find((t) => t.name === 'calendar_list_slots')!;
+    const run = list.run;
+    list.run = async (a) => { await new Promise((r) => setTimeout(r, 300)); return run(a); };
+    const send = c.tools.find((t) => t.name === 'world_channel_send')!;
+    const real = send.run;
+    send.run = async (a) => { await new Promise((r) => setTimeout(r, 1_500)); return real(a); };
+    const from = Date.now();
+    expect(await c.mail('p3', 'p3_sec', 'Do you support air-gapped on-prem?')).toMatchObject({ status: 'accepted' });
+    expect(Date.now() - from).toBeLessThan(600);
   });
 });
 

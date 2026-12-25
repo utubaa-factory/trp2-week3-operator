@@ -25,10 +25,15 @@ const MAX_RETRY_MS = 30_000;
 const MAX_PAGES = 50;
 /** How often we look whether the owner has decided. The event that says so can be late or lost. */
 const LOOK_MS = 10_000;
-/** The first event waits this long for us to have read the run's products and rules; after that it is stored and handled later. */
-const FIRST_WAIT_MS = 15_000;
+/** An event waits this long for a fresh look at the world. */
+const FRESH_MS = 15_000;
+/** People need about 20 s to answer. They are asked side by side, and after this work starts; later answers still become rules. */
+const QUESTIONS_MS = 30_000;
+const ASK_AT_ONCE = 12;
+/** The first event waits this long for us to know the business; after that it is stored and handled later. */
+const FIRST_WAIT_MS = QUESTIONS_MS + 5_000;
 /** What is good to know but not needed is given up after this. */
-const EXTRA_MS = 60_000;
+const EXTRA_MS = 90_000;
 const ESSENTIAL_MS = 300_000;
 const MAX_TOLD = 400;
 type Run = { learned: number; channel: string | null; owner_id: string | null; slots: string | null; leads: string; channels: string };
@@ -46,7 +51,7 @@ export class World {
   private readonly watching: Promise<void>[] = [];
   private readonly log: Log;
 
-  constructor(private readonly db: Db, private readonly o: { log?: Log; retryMs?: number; lookMs?: number } = {}) {
+  constructor(private readonly db: Db, private readonly o: { log?: Log; retryMs?: number; lookMs?: number; questionsMs?: number; firstWaitMs?: number } = {}) {
     this.log = o.log ?? (() => {});
   }
   attach(engine: Engine): void { this.engine = engine; }
@@ -94,7 +99,8 @@ export class World {
   async settled(id: string): Promise<void> { await this.loops.get(id); }
   async close(): Promise<void> {
     this.closing.abort();
-    await Promise.all([...this.loops.values(), ...this.watching]);
+    await Promise.all(this.loops.values()); // these may still add something to watch
+    await Promise.all(this.watching);
     for (const c of this.clients.values()) await c.then((x) => x.close(), () => {});
   }
 
@@ -198,7 +204,9 @@ export class World {
     const everything = pages.map((p) => p.text).join('\n');
     const contacts = contactsIn(directory, channels, leads, everything);
     if (!contacts.length) return false;
-    const told = await this.askAround(id, contacts.filter((c) => c.ours));
+    const asking = this.askAround(id, contacts.filter((c) => c.ours));
+    await Promise.race([asking.done, this.pause(this.o.questionsMs ?? QUESTIONS_MS)]);
+    const told = asking.heard();
     if (!this.open_(id) || this.closing.signal.aborted) return true;
 
     const envelope = JSON.parse((this.db.prepare('SELECT envelope FROM session WHERE id=?').get(id) as { envelope: string }).envelope) as Json;
@@ -212,17 +220,18 @@ export class World {
     const now = this.engine.sessions.get(id)!.virtual_ms;
 
     tx(this.db, () => {
-      const put = (kind: 'products' | 'rules' | 'owner', entry: { id: string }) => reg.put(id, kind, entry.id, entry, now, 'world');
+      const put = (kind: 'products' | 'rules' | 'owner' | 'actions', entry: { id: string }) => reg.put(id, kind, entry.id, entry, now, 'world');
       // What we had of our own is not what this owner sells.
       for (const p of reg.current(id, 'products', now)) put('products', { ...p.body, status: 'paused' } as Product);
       for (const p of listed) put('products', { ...p, status: sold.includes(p) ? 'active' : 'paused', delivery_channel: w.run?.delivery_channel ?? 'factory_contract_v1', evidence: proof.flatMap((x) => x.evidence), limits: proof.flatMap((x) => x.limits) } as Product);
-      for (const r of reg.current(id, 'rules', now)) if (w.run?.tiers[r.id]) put('rules', { ...r.body, tier: w.run.tiers[r.id] } as { id: string });
+      for (const r of reg.current(id, 'rules', now)) if (w.run?.tiers[r.id]) put('rules', { ...r.body, tier: w.run.tiers[r.id], text: w.run.texts[r.id] ?? r.body.text } as { id: string });
+      for (const { body: a } of reg.current(id, 'actions', now)) put('actions', { ...a, actions: Object.fromEntries(Object.entries(a.actions).map(([kind, def]) => [kind, { ...def, tier: w.run?.actions[kind] ?? def.tier }])) } as { id: string });
       const read = pages.map((p) => ({ p, rules: readRules(p.text) }));
       for (const r of read.flatMap((x) => x.rules)) put('rules', r);
       // A page we could not take apart is still the owner's word.
       for (const { p } of read.filter((x) => x.p !== brief && !x.rules.length && !readEvidence(x.p.text).evidence.length)) put('rules', { id: `PAGE-${sha256(p.id).slice(0, 8)}`, text: `Page "${p.id}" (may be out of date): ${p.text.slice(0, 1500)}` } as { id: string });
       for (const [i, line] of (brief?.text.split('\n') ?? []).filter((l) => /^\s*NOTE:/.test(l)).entries()) put('rules', { id: `BRIEF-NOTE-${i + 1}`, text: line.trim() } as { id: string });
-      for (const t of told) put('rules', { id: `TOLD-${sha256([t.person.person_id, t.text]).slice(0, 8)}`, text: `${t.person.name}${t.person.role ? ` (${t.person.role})` : ''} told us: "${t.text}"` } as { id: string });
+      this.keepTold(id, told);
       const owner = contacts.find((c) => c.person_id === ownerId);
       put('owner', { ...reg.one(id, 'owner', 'owner', now), ...w.run?.owner, ...(owner ? { name: owner.name } : {}) });
       for (const c of contacts) this.keep(id, c);
@@ -230,12 +239,26 @@ export class World {
       for (const c of contacts.filter((x) => x.lead_id)) this.announce(id, c, leads.find((l) => l.id === c.lead_id)!);
     });
     this.log('business', { run: id, sells: sold.map((p) => p.id), pages: pages.map((p) => p.id), prospects: contacts.filter((c) => c.lead_id).length, ours: contacts.filter((c) => c.ours).map((c) => c.person_id), told: told.length });
+    this.watching.push(asking.done.then(() => {
+      const late = asking.heard().filter((t) => !told.some((x) => x.person === t.person && x.text === t.text));
+      if (!late.length || !this.open_(id) || this.closing.signal.aborted) return;
+      tx(this.db, () => this.keepTold(id, late));
+      this.log('late answers', { run: id, told: late.length });
+    }));
     await this.readSlots(id);
     return true;
   }
 
   private distrusted(id: string, words: string): boolean {
     return this.needs(id).distrust.some((x) => words.toLowerCase().includes(x));
+  }
+  /** What the owner's people said is a rule of this run. Call inside a transaction. */
+  private keepTold(id: string, told: Told[]): void {
+    const now = this.engine.sessions.get(id)!.virtual_ms;
+    for (const { person: p, text } of told) {
+      const rule = { id: `TOLD-${sha256([p.person_id, text]).slice(0, 8)}`, text: `${p.name}${p.role ? ` (${p.role})` : ''} told us: "${text}"` };
+      this.engine.registry.put(id, 'rules', rule.id, rule, now, 'world');
+    }
   }
   /** Call inside a transaction. */
   private keep(id: string, c: Contact): void {
@@ -245,23 +268,26 @@ export class World {
   private announce(id: string, c: Contact, lead: Lead | undefined): void {
     const notes = [lead?.size ? `Company size: ${lead.size}.` : '', lead?.notes ?? ''].filter(Boolean).join(' ');
     const left = this.needs(id).stages[this.engine.crm.owner(id, this.engine.sessions.get(id)!.virtual_ms).pipeline.opted_out]?.as.includes(lead?.stage ?? '');
-    this.engine.events.put(id, `prospect/${c.person_id}`, { type: 'prospect_added', prospect: { id: c.person_id, name: c.name, email: c.handle ?? c.person_id, company: c.company ?? undefined, role: c.role ?? undefined, notes: notes || undefined, ...(left ? { opted_out: true } : { stage: this.needs(id).run?.leads_start_at }) } }, null);
+    const prospect = { id: c.person_id, name: c.name, email: c.handle ?? c.person_id, company: c.company ?? undefined, role: c.role ?? undefined, notes: notes || undefined };
+    // Stored right here too: their mail may already be waiting ahead of this event, and must find them.
+    this.engine.crm.apply({ session_id: id, seq: 0 } as Parameters<Engine['crm']['apply']>[0], [{ t: 'prospect', ...prospect }], this.engine.sessions.get(id)!.virtual_ms);
+    this.engine.events.put(id, `prospect/${c.person_id}`, { type: 'prospect_added', prospect: { ...prospect, ...(left ? { opted_out: true } : { stage: this.needs(id).run?.leads_start_at }) } }, null);
   }
 
-  /** Asks everyone on the owner's side one thing at a time. What someone says to several questions is their "I do not know". */
-  private async askAround(id: string, people: Contact[]): Promise<Told[]> {
+  /** Asks everyone on the owner's side, each question about one thing. What someone says to several of them is their "I do not know". */
+  private askAround(id: string, people: Contact[]): { done: Promise<unknown>; heard: () => Told[] } {
     const end = Date.now() + EXTRA_MS;
-    const all = await Promise.all(people.map(async (person) => {
-      const said: string[] = [];
-      for (const q of new Set([...person.questions, ...this.needs(id).questions])) {
-        await this.insist(id, `asking ${person.person_id}`, async () => {
+    const all = people.map((person) => ({ person, said: [] as string[] }));
+    const done = Promise.all(all.map(({ person, said }) => {
+      const open = [...new Set([...person.questions, ...this.needs(id).questions])];
+      return Promise.all(Array.from({ length: ASK_AT_ONCE }, async () => {
+        for (let q = open.shift(); q !== undefined && Date.now() < end; q = open.shift()) await this.insist(id, `asking ${person.person_id}`, async () => {
           const a = saidIn(await this.look(id, 'ask', { person_id: person.person_id, body: q }));
           if (a) said.push(a.replace(/\s+/g, ' ').slice(0, MAX_TOLD));
-        }, Math.max(0, Math.min(end - Date.now(), 5_000)));
-      }
-      return [...new Set(said)].filter((a) => said.filter((x) => x === a).length === 1 && !this.distrusted(id, a)).map((text) => ({ person, text }));
+        }, Math.max(0, Math.min(end - Date.now(), 30_000)));
+      }));
     }));
-    return all.flat();
+    return { done, heard: () => all.flatMap(({ person, said }) => said.filter((a) => said.filter((x) => x === a).length === 1 && !this.distrusted(id, a)).map((text) => ({ person, text }))) };
   }
 
   private async readSlots(id: string): Promise<void> {
@@ -277,8 +303,12 @@ export class World {
     const open = this.db.prepare("SELECT r.external_id x, r.ref FROM world_ref r JOIN approval a ON a.session_id=r.session_id AND a.id=r.ref WHERE r.session_id=? AND a.state='open'").all(id) as { x: string; ref: string }[];
     for (const { x, ref } of open) {
       const v = await this.look(id, 'approval_status', { approval_id: x });
-      const status = str(objectsIn(v, (o) => str(o.status) !== undefined)[0]?.status)?.toLowerCase() ?? '';
-      if (YES.includes(status) || NO.includes(status)) this.engine.events.ingest(id, `looked-up/${x}`, { type: 'owner_decision', ref, approve: YES.includes(status) }, null);
+      const found = objectsIn(v, (o) => str(o.status) !== undefined)[0];
+      const status = str(found?.status)?.toLowerCase() ?? '';
+      // Not `reason`: that is what we wrote when we asked.
+      const note = str(found?.note) ?? str(found?.comment);
+      const comment = note && !this.distrusted(id, note) ? note.slice(0, MAX_TOLD) : undefined;
+      if (YES.includes(status) || NO.includes(status)) this.engine.events.ingest(id, `looked-up/${x}`, { type: 'owner_decision', ref, approve: YES.includes(status), comment }, null);
     }
   }
   private async watch(id: string): Promise<void> {
@@ -291,13 +321,14 @@ export class World {
 
   /** Before an event is handled: finish learning, let what an outage stopped try again, and look at what may have changed. Never fails. */
   async before(id: string, kind: string, payload: unknown): Promise<void> {
-    if (this.loops.has(id) && !this.known(id)) await Promise.race([this.settled(id), this.pause(FIRST_WAIT_MS)]);
+    if (this.loops.has(id) && !this.known(id)) await Promise.race([this.settled(id), this.pause(this.o.firstWaitMs ?? FIRST_WAIT_MS)]);
     if (!this.ready(id) || !this.known(id)) return;
     this.engine.outbox.wake(id);
+    if (kind === 'tick') void this.look(id, 'metrics').then((m) => m === undefined || this.log('metrics', { run: id, metrics: m }), (e) => this.log('reading the metrics failed', { run: id, error: text(e) }));
     const who = str((payload as Json | null)?.from_person);
     await Promise.race([
       Promise.allSettled([this.readDecisions(id), this.readSlots(id), who && kind === 'mail.received' && !this.contact(id, who) ? this.meet(id, who, payload as Json) : undefined]),
-      this.pause(FIRST_WAIT_MS),
+      this.pause(FRESH_MS),
     ]);
   }
 

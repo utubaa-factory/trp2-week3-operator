@@ -224,7 +224,7 @@ export const TOOLBOX: Record<string, Tool> = {
     },
   }),
   place_order: def({
-    description: 'Order the agreed product for this prospect. The owner approves it first.',
+    description: 'Order the agreed product for this prospect. If the owner must approve it first, it waits for that by itself.',
     input: z.object({ product_id: z.string(), request: text(2000).describe('what the customer wants, in their terms'), price_id: z.string().optional().describe('which of the product\'s prices; the first one if left out'), start_week: text(40).optional().describe('the week the customer named, as week-N') }),
     single: true,
     run: (ctx, i) => {

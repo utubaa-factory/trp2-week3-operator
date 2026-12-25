@@ -200,7 +200,8 @@ export class Engine {
           return { honored: action.subject };
         }
         const now = this.sessions.get(sessionId)!.virtual_ms;
-        const source = `approved:${idemKey}`;
+        // Where the owner lets us choose, nobody approved it, and the record must not say so.
+        const source = `${this.outbox.byKey(sessionId, idemKey)?.approval_id ? 'approved' : 'allowed'}:${idemKey}`;
         if (action.kind === 'approve_template') {
           const t = action.payload!.template as Template;
           tx(this.db, () => {
