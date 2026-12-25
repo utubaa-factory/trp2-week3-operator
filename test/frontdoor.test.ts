@@ -6,7 +6,7 @@ import { createApp } from '../src/frontdoor/server.ts';
 import type { Decision, EngineOptions, Handler } from '../src/engine.ts';
 import { fakeMail, mail, setup } from './helpers.ts';
 
-/** operator@1.0.0 as the tutors published it on 24 Dec 2026. Answers are compared whole: an extra field could be refused. */
+/** operator@1.0.0 as the tutors published it on 24 Dec 2026. Only its own fields may be in an answer: an extra one could be refused. `summary` is its optional field. */
 const secret = `whsec_${Buffer.from('test-signing-secret-0123456789ab').toString('base64')}`;
 let server: Server;
 let url: string;
@@ -99,24 +99,35 @@ describe('deliver', () => {
     await reopen({ services: { mail: service }, decide: (e) => (e.event_key === 'e1' ? { actions: [mail()] } : {}) });
     await begin();
     const first = await deliver('e1', 'mail.received', { from: 'hana@fernway.test', body: 'hi' });
-    expect(first.out).toEqual({ event_id: 'e1', status: 'handled' });
+    expect(first.out).toEqual({ event_id: 'e1', status: 'handled', summary: expect.stringMatching(/^Handled\. Actions: send_mail done 1\.$/) });
+    expect(JSON.stringify(first.out)).not.toMatch(/hana|Hello/i); // counts only
     expect(delivered).toHaveLength(1); // "handled" means the work is done, not only stored
     expect((await deliver('e1', 'mail.received', { from: 'hana@fernway.test', body: 'hi' })).out).toEqual(first.out);
     expect(delivered).toHaveLength(1);
     expect(engine.sessions.get('r9')!.virtual_ms).toBe(Date.parse('2027-01-19T08:00:00Z'));
   });
+  it('the same webhook sent twice, id and all, acts once and gets the same answer', async () => {
+    const { delivered, service } = fakeMail();
+    await reopen({ services: { mail: service }, decide: (e) => (e.event_key === 'e1' ? { actions: [mail()] } : {}) });
+    await begin();
+    const args = { event_id: 'e1', kind: 'mail.received', virtual_now: '2027-01-19T08:00:00Z', payload: { from: 'hana@fernway.test', body: 'hi' } };
+    const [a, b] = await Promise.all([call('deliver', args, { id: 'msg_same' }), call('deliver', args, { id: 'msg_same' })]);
+    expect(a.out).toEqual(b.out);
+    expect((await call('deliver', args, { id: 'msg_same' })).out).toEqual(a.out);
+    expect(delivered).toHaveLength(1);
+  });
   it('answers "accepted" in time when the work takes longer, and says the same when asked again', async () => {
     let finish = () => {};
     await reopen({ waitMs: 100, decide: (e) => (e.event_key === 'e1' ? new Promise<Decision>((r) => { finish = () => r({}); }) : {}) });
     await begin();
-    expect((await deliver('e1', 'mail.received', { from: 'a@b.test', body: 'hi' })).out).toEqual({ event_id: 'e1', status: 'accepted' });
+    expect((await deliver('e1', 'mail.received', { from: 'a@b.test', body: 'hi' })).out).toMatchObject({ event_id: 'e1', status: 'accepted' });
     finish();
     await expect.poll(async () => (await call('status', {})).out).toEqual({ state: 'idle' });
-    expect((await deliver('e1', 'mail.received', { from: 'a@b.test', body: 'hi' })).out).toEqual({ event_id: 'e1', status: 'accepted' });
+    expect((await deliver('e1', 'mail.received', { from: 'a@b.test', body: 'hi' })).out).toMatchObject({ event_id: 'e1', status: 'accepted' });
   });
   it('a tick only moves time: it needs no agent and creates no event', async () => {
     await begin();
-    expect((await deliver('t1')).out).toEqual({ event_id: 't1', status: 'handled' });
+    expect((await deliver('t1')).out).toMatchObject({ event_id: 't1', status: 'handled' });
     expect(bodies()).toEqual([]);
     expect(engine.sessions.get('r9')!.virtual_ms).toBe(Date.parse('2027-01-19T08:00:00Z'));
   });
@@ -124,8 +135,8 @@ describe('deliver', () => {
     await begin();
     await deliver('before', 'mail.received', { from: 'a@b.test', body: 'hi' });
     await call('stop', { stop_id: 's', reason: 'owner' });
-    expect((await deliver('late', 'mail.received', { from: 'a@b.test', body: 'hi' })).out).toEqual({ event_id: 'late', status: 'ignored' });
-    expect((await deliver('before', 'mail.received', { from: 'a@b.test', body: 'hi' })).out).toEqual({ event_id: 'before', status: 'handled' });
+    expect((await deliver('late', 'mail.received', { from: 'a@b.test', body: 'hi' })).out).toMatchObject({ event_id: 'late', status: 'ignored' });
+    expect((await deliver('before', 'mail.received', { from: 'a@b.test', body: 'hi' })).out).toMatchObject({ event_id: 'before', status: 'handled' });
     expect(bodies()).toHaveLength(1);
   });
   it.each([

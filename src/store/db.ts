@@ -175,6 +175,12 @@ const TO_V9 = `CREATE TABLE forecast (
 ) STRICT;
 PRAGMA user_version = 9;`;
 
+/** Why a mail got no answer. A mail with neither an answer nor a reason is put back in line. */
+const TO_V10 = `CREATE TABLE no_reply (
+  event_seq INTEGER PRIMARY KEY REFERENCES event(seq), session_id TEXT NOT NULL REFERENCES session(id), subject TEXT NOT NULL, reason TEXT NOT NULL
+) STRICT;
+PRAGMA user_version = 10;`;
+
 const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
 const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
 INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
@@ -186,16 +192,11 @@ export function openDb(path: string): Db {
   // FULL: an acknowledged event must survive a power loss, not only a process crash.
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
-  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
-  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
-  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
-  else if (version === 4) tx(db, () => db.exec(TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
-  else if (version === 5) tx(db, () => db.exec(TO_V6 + TO_V7 + TO_V8 + TO_V9));
-  else if (version === 6) tx(db, () => db.exec(TO_V7 + TO_V8 + TO_V9));
-  else if (version === 7) tx(db, () => db.exec(TO_V8 + TO_V9));
-  else if (version === 8) tx(db, () => db.exec(TO_V9));
-  else if (version !== 9) throw new Error(`database schema version ${version} is not supported`);
+  // A new database starts at version 3; every later step is the same for old and new ones.
+  const steps = [TO_V2, TO_V3, TO_V4, TO_V5, TO_V6, TO_V7, TO_V8, TO_V9, TO_V10];
+  const newest = steps.length + 1;
+  if (version > newest) throw new Error(`database schema version ${version} is not supported`);
+  if (version < newest) tx(db, () => db.exec(version === 0 ? SCHEMA + steps.slice(2).join('') : steps.slice(version - 1).join('')));
   return db;
 }
 

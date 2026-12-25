@@ -60,7 +60,8 @@ describe('a pilot counts as agreed only when they say so', () => {
     await w.writes('Good. We agree to start the pilot.');
     expect(w.stage()).toBe('pilot_ordered');
     expect(JSON.stringify(w.engine.db.prepare('SELECT tool_results FROM step ORDER BY seq DESC LIMIT 1').get())).not.toContain('refused');
-    expect(w.sent.length).toBe(before);
+    // Nothing goes to the customer or to delivery. The mail had no answer, so the owner hears of it.
+    expect(w.sent.slice(before).map((a) => a.kind)).toEqual(['ask_owner']);
   });
 });
 

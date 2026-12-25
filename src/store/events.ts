@@ -65,8 +65,8 @@ export class Events {
   }
 
   /** True when this was the last try. A given-up event keeps its hold until the owner answers. */
-  fail(e: StoredEvent, error: string, now: number): boolean {
-    const dead = e.attempts >= this.retry.maxAttempts;
+  fail(e: StoredEvent, error: string, now: number, last = false): boolean {
+    const dead = last || e.attempts >= this.retry.maxAttempts;
     this.db
       .prepare('UPDATE event SET state=?, next_at=?, error=? WHERE seq=?')
       .run(dead ? 'dead' : 'pending', now + backoff(this.retry, e.attempts), error, e.seq);
@@ -81,7 +81,15 @@ export class Events {
   /** The owner's answer about a given-up event: try again from the start, or leave it. False if it is not given up (any more). */
   resolveFailed(seq: number, retry: boolean): boolean {
     const sql = retry ? "UPDATE event SET state='pending', attempts=0, next_at=0 WHERE seq=? AND state='dead'" : "UPDATE event SET state='done', error='skipped by the owner: ' || COALESCE(error,'') WHERE seq=? AND state='dead'";
-    return this.db.prepare(sql).run(seq).changes === 1;
+    const found = this.db.prepare(sql).run(seq).changes === 1;
+    // Saved turns are replayed after a crash. After a yes the models must be asked anew; the old turns stay for the record.
+    if (found && retry) this.db.prepare("UPDATE step SET input_hash=input_hash || '/' || seq WHERE event_seq=?").run(seq);
+    return found;
+  }
+
+  /** A later mail from the same person was handled with the given-up one in view, so that one is settled too. */
+  settleEarlier(e: StoredEvent): void {
+    this.db.prepare("UPDATE event SET state='done', error='settled with a later mail: ' || COALESCE(error,'') WHERE session_id=? AND lane=(SELECT lane FROM event WHERE seq=?) AND seq<? AND state='dead' AND json_extract(body,'$.type')='mail_received'").run(e.session_id, e.seq, e.seq);
   }
 
   recover(): void {

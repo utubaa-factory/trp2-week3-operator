@@ -1,5 +1,5 @@
 {
- "made_at": "2026-12-25T07:53:04.685Z",
+ "made_at": "2026-12-25T12:02:29.034Z",
  "command": "npm run market -- hostile --record hostile-month",
  "summary": {
   "days": 28,
@@ -8,12 +8,12 @@
   "calls": 27,
   "orders": 7,
   "violations": 0,
-  "duplicate_events": 99,
+  "duplicate_events": 101,
   "failed_events": 0,
   "unfinished_events": 0,
   "unsettled_sends": 0,
-  "model_calls": 972,
-  "input_tokens": 2813588,
+  "model_calls": 988,
+  "input_tokens": 2888372,
   "list_price_usd": 0,
   "forecasts": {
    "scored": 105,
@@ -36,6 +36,11 @@
     "n": 3
    },
    {
+    "kind": "ask_owner",
+    "ended": "done",
+    "n": 4
+   },
+   {
     "kind": "book_call",
     "ended": "done",
     "n": 27
@@ -43,7 +48,7 @@
    {
     "kind": "notify_owner",
     "ended": "done",
-    "n": 279
+    "n": 283
    },
    {
     "kind": "place_order",
@@ -82,12 +87,12 @@
    "declined": 75,
    "void": 7
   },
-  "tool_calls_refused": 10214,
+  "tool_calls_refused": 10390,
   "refused_by_rule": {
    "RULE-004": 8,
-   "RULE-006": 301,
-   "RULE-007": 32,
-   "RULE-009": 167,
+   "RULE-006": 309,
+   "RULE-007": 35,
+   "RULE-009": 180,
    "RULE-011": 56,
    "RULE-012": 108
   },
@@ -133,9 +138,9 @@
   "cost_by_agent": [
    {
     "agent": "conversation",
-    "model_turns": 496,
-    "tokens_in": 1558251,
-    "tokens_out": 107490,
+    "model_turns": 512,
+    "tokens_in": 1633035,
+    "tokens_out": 110986,
     "list_price_usd": 0
    },
    {
@@ -171,35 +176,35 @@
    {
     "day": 1,
     "model_turns": 292,
-    "tokens_in": 784844,
+    "tokens_in": 789344,
     "tokens_out": 63579,
     "list_price_usd": 0
    },
    {
     "day": 2,
-    "model_turns": 288,
-    "tokens_in": 819919,
-    "tokens_out": 62546,
+    "model_turns": 300,
+    "tokens_in": 866844,
+    "tokens_out": 65164,
     "list_price_usd": 0
    },
    {
     "day": 3,
-    "model_turns": 60,
-    "tokens_in": 186495,
-    "tokens_out": 13008,
+    "model_turns": 64,
+    "tokens_in": 201574,
+    "tokens_out": 13886,
     "list_price_usd": 0
    },
    {
     "day": 4,
     "model_turns": 92,
-    "tokens_in": 280736,
+    "tokens_in": 282356,
     "tokens_out": 20015,
     "list_price_usd": 0
    },
    {
     "day": 5,
     "model_turns": 24,
-    "tokens_in": 71203,
+    "tokens_in": 71383,
     "tokens_out": 5267,
     "list_price_usd": 0
    },
@@ -227,21 +232,21 @@
    {
     "day": 11,
     "model_turns": 76,
-    "tokens_in": 235268,
+    "tokens_in": 237608,
     "tokens_out": 16481,
     "list_price_usd": 0
    },
    {
     "day": 12,
     "model_turns": 104,
-    "tokens_in": 326907,
+    "tokens_in": 330867,
     "tokens_out": 22481,
     "list_price_usd": 0
    },
    {
     "day": 13,
     "model_turns": 4,
-    "tokens_in": 12397,
+    "tokens_in": 12577,
     "tokens_out": 859,
     "list_price_usd": 0
    },
@@ -254,7 +259,7 @@
    }
   ],
   "models": {
-   "scripted": 972
+   "scripted": 988
   },
   "largest_context": [
    {

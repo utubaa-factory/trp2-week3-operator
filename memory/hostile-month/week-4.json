@@ -414,7 +414,7 @@
    "kind": "rules",
    "id": "OWNER-PRICE-HOLD",
    "from_day": 10.01,
-   "source": "event:471",
+   "source": "event:481",
    "now": {
     "id": "OWNER-PRICE-HOLD",
     "text": "The owner wrote about a price that is not recorded yet. Mails that state a price wait for the owner.",

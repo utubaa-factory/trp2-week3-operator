@@ -40,12 +40,14 @@ Each agent is one file in `registry/agents/`: role, goal, instructions, tools, c
 | Separate `pilot` | The only agent that can order. |
 | One `conversation` agent for questions, objections and calls | One mail often holds all three. Splitting them would need two agents to agree on one reply. |
 
-These are design reasons. We have not yet measured this split against one single agent.
+These are design reasons, not yet measured against one single agent.
 
 ## How a run persists and resumes
 
 - **One commit per event.** Records, new events, outgoing actions and "event done" are stored together (`commit` in `src/engine.ts`). A crash leaves all of it or none.
 - **Each model reply is saved before it is used** (`step` table), so a retry replays it instead of paying again.
+- **An unusable model answer** goes to another model; after four the owner is asked.
+- **A mail is done** only with a reply, an owner question or a saved reason. Ticks reopen the rest.
 - **Each action has a fixed key**, made from the run, the kind, the person and the step. The same work asked for twice is one row in the outbox.
 - **A send with an unknown outcome is not repeated blindly.** It is looked up, or repeated only if the service recognises our key. If neither is possible, the owner decides.
 - **On start**, unfinished events go back in line and cut-off sends are settled. One person's events are handled in order.
@@ -78,8 +80,8 @@ A run keeps every version of every entry with the time it took effect, so an act
 
 ## Why our own engine and not LangGraph
 
-LangGraph saves where a run is. It does not know whether a mail left the building, and after an interrupt it starts the node again from the top. We would still have to build the outbox, the fixed keys, the lookup and the check before sending, which are most of this engine. One database also means one commit for the decision and its work.
+LangGraph saves where a run is. It does not know whether a mail left the building, and after an interrupt it starts the node again from the top. We would still have to build the outbox, fixed keys, lookup and check before sending: most of this engine. One database also means one commit for the decision and its work.
 
-**What we give up.** No ready-made trace viewer. The recovery code is ours to maintain. One process per database, enforced by a lock, so we cannot add workers. If the disk is lost, so is the state.
+**What we give up.** No ready-made trace viewer. We maintain the recovery code. One locked process per database, so no extra workers. A lost disk loses the state.
 
-**When we would change.** Several workers would need Postgres, which changes `src/store/` and the callers that rely on its synchronous calls.
+**When we would change.** Several workers would need Postgres, which changes `src/store/` and its synchronous callers.

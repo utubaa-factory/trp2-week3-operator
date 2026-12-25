@@ -16,7 +16,7 @@ describe('the documents', () => {
   });
   it.each(docs)('%s names only scripts that exist', (_f, text) => {
     const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
-    expect([...text.matchAll(/npm run (?:-s )?([\w:]+)/g)].map((m) => m[1]!).filter((s) => !scripts[s])).toEqual([]);
+    expect([...text.matchAll(/npm run (?:-s )?([\w:-]+)/g)].map((m) => m[1]!).filter((s) => !scripts[s])).toEqual([]);
   });
   it.each(docs)('%s has every table filled in', (_f, text) => {
     for (const [, after] of text.matchAll(/<!-- table:\w+ -->\n([^\n]*)/g)) expect(after).toMatch(/^\| /);

@@ -15,6 +15,7 @@
     "check:models": "tsx --env-file-if-exists=.env sim/check-models.ts",
     "docs": "tsx scripts/docs.ts",
     "evals:restarts": "tsx evals/restarts.ts",
+    "evals:bad-answers": "tsx evals/bad-answers.ts",
     "record": "tsx sim/record.ts",
     "evals": "tsx --env-file-if-exists=.env evals/run.ts",
     "market": "tsx --env-file-if-exists=.env sim/run.ts"

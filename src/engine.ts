@@ -41,6 +41,9 @@ export class Deferred extends Error {
   }
 }
 
+/** A handler throws this when trying again by itself is pointless: the event is parked and the owner decides. */
+export class GaveUp extends Error {}
+
 export type Service = {
   /** `still` repeats the last check. A service that has to connect first asks it right before the request leaves, and throws NotSent on a no. */
   send(input: { sessionId: string; idemKey: string; action: ActionInput; signal: AbortSignal; still: () => boolean }): Promise<unknown>;
@@ -131,6 +134,7 @@ export class Engine {
       }
       for (const a of d.actions ?? []) this.outbox.enqueue(event.session_id, a, event.seq);
       this.events.done(event.seq);
+      if (event.body.type === 'mail_received') this.events.settleEarlier(event);
     });
   }
 
@@ -155,10 +159,12 @@ export class Engine {
     const s = event.session_id;
     const b = event.body;
     const p = this.crm.prospect(s, String(b.prospect_id ?? '')) ?? this.crm.byEmail(s, String(b.from ?? ''));
+    // The next agent that writes to them must see the mail nobody answered.
+    if (p && b.type === 'mail_received') this.crm.apply(event, [{ t: 'inbound', subject: p.id, title: typeof b.subject === 'string' ? b.subject : undefined, body: String(b.body ?? '') }], event.virtual_ms);
     const row = this.db.prepare('SELECT hold, (SELECT COUNT(*) FROM outbox WHERE source_event=event.seq AND kind=\'ask_owner\') asked FROM event WHERE seq=?').get(event.seq) as { hold: string | null; asked: number };
     const held = row.hold === '*' ? ' Until you answer, all mails are on hold.' : row.hold ? ` Until you answer, mails to ${p?.name ?? 'this person'} are on hold.` : '';
     const question =
-      `I could not handle this ${String(b.type ?? 'event')}${p ? ` about ${p.name}` : ''} after ${event.attempts} tries (${error.slice(0, 200)}).${held} ` +
+      `I could not handle this ${String(b.type ?? 'event')}${p ? ` about ${p.name}` : ''} (${error.slice(0, 200)}).${held} ` +
       `Yes: try again. No: skip it; I will do nothing about it. It said: ${String(b.body ?? b.text ?? JSON.stringify(b)).slice(0, 500)}`;
     this.outbox.enqueue(s, { kind: 'ask_owner', subject: p?.id ?? 'owner', step: `failed/${event.event_key}/${row.asked}`, payload: { question, failed_event: event.seq } }, event.seq);
   }
@@ -220,6 +226,13 @@ export class Engine {
     tx(this.db, () => this.crm.apply(event, recs, event.virtual_ms));
   }
 
+  /** The world's clock moved. Also the moment to look for anyone who wrote and was forgotten. */
+  tick(sessionId: string, virtualMs: number | null): void {
+    this.sessions.advance(sessionId, virtualMs);
+    const s = this.sessions.get(sessionId);
+    if (s?.state === 'running') tx(this.db, () => this.crm.reopenForgotten(sessionId, s.virtual_ms));
+  }
+
   private async handleOne(): Promise<boolean> {
     if (!this.handler) return false; // no agents yet: events wait, safely stored
     if (this.crm.timersDue()) tx(this.db, () => this.crm.fireTimers());
@@ -233,7 +246,8 @@ export class Engine {
         this.o.log?.('event deferred', { seq: event.seq, wait_ms: e.waitMs, reason: e.message });
         return true;
       }
-      tx(this.db, () => { if (this.events.fail(event, text(e), this.now())) this.askAboutFailed(event, text(e)); });
+      const last = e instanceof GaveUp;
+      tx(this.db, () => { if (this.events.fail(event, text(e), this.now(), last)) this.askAboutFailed(event, last ? text(e) : `${event.attempts} tries: ${text(e)}`); });
       this.o.log?.('event failed', { seq: event.seq, attempt: event.attempts, error: text(e) });
     }
     return true;

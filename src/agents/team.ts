@@ -15,7 +15,7 @@ type Body = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 
 /** Events only our own code may create. The same type arriving from outside is treated as unknown. */
-const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer', 'redraft', 'quote_honored', 'template_declined'];
+const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer', 'redraft', 'quote_honored', 'template_declined', 'reopened'];
 const EXTERNAL = ['session_started', 'prospect_added', 'mail_received', 'owner_decision', 'owner_message', 'order_status'];
 
 export function typeOf(body: Body, origin: 'external' | 'internal'): string {
@@ -45,11 +45,14 @@ export function team(model: Model): (engine: Engine) => Handler {
     const type = typeOf(body, event.origin);
     const pl = crm.owner(s, now).pipeline;
 
-    const run = async (trigger: string, key: string, subject: string | null, ownerText: string | null = null): Promise<Decision> => {
+    const run = async (trigger: string, key: string, subject: string | null, ownerText: string | null = null, missing?: (d: Decision) => string | undefined): Promise<Decision> => {
       const agents = engine.registry.current(s, 'agents', now).filter((a) => !a.body.abstract && a.body.triggers.includes(key));
       if (agents.length > 1) throw new Error(`several agents answer ${key}: ${agents.map((a) => a.id).join(', ')}`);
-      return agents[0] ? runAgent({ engine, event, now, subject, ownerText }, agents[0].id, trigger, model) : {};
+      return agents[0] ? runAgent({ engine, event, now, subject, ownerText }, agents[0].id, trigger, model, missing) : {};
     };
+    /** A mail is only done when it has an outcome: an answer, a question to the owner, or a reason to stay quiet. */
+    const needsOutcome = (id: string) => (d: Decision): string | undefined =>
+      answered(d, crm.prospect(s, id)!.stage) || hasReason(d) ? undefined : 'That is saved, but their mail has no outcome yet. Answer with send_mail, ask the owner with ask_owner, or call no_action and say why no answer is needed.';
     const known = (id: unknown) => {
       const p = crm.prospect(s, String(id ?? ''));
       if (!p) throw new Error(`unknown prospect ${String(id)}`);
@@ -82,8 +85,9 @@ export function team(model: Model): (engine: Engine) => Handler {
         const { theirs, ours } = exchange({ engine, event, now, subject: p.id, ownerText: null }, p);
         const yes = crm.canMove(s, crm.prospect(s, p.id)!.stage, pl.agreement.stage, now) && clearlyAgrees(theirs, ours, pl.agreement);
         const hint = yes ? `\nThis mail passes our check for a clear yes. If you read it the same way, set stage ${pl.agreement.stage} now. If you do not, ask them in one plain question.` : '';
-        const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}${hint}`, type, p.id);
-        return mergeDecisions([{ records: inbound }, answered(d, crm.prospect(s, p.id)!.stage) || !text.includes('?') ? d : mergeDecisions([d, unanswered(engine, event, p, text, now)])]);
+        const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}${hint}`, type, p.id, null, needsOutcome(p.id));
+        const settled = answered(d, crm.prospect(s, p.id)!.stage) || (!text.includes('?') && hasReason(d));
+        return mergeDecisions([{ records: inbound }, settled ? d : mergeDecisions([d, unanswered(engine, event, p, text, now)])]);
       }
       case 'owner_decision': {
         const asked = engine.outbox.approval(s, str(body.ref) ?? '');
@@ -130,6 +134,14 @@ export function team(model: Model): (engine: Engine) => Handler {
         // The mail this follows has not gone out yet, for example because its wording waits for the owner: look again in a day.
         if (engine.outbox.mailWaiting(s, p.id)) return { records: [{ t: 'timer', key: `${p.id}/wait/${now}`, subject: p.id, dueMs: now + 86_400_000, body: { ...body, since_event: undefined } }] };
         return run(`Follow-up is due.${str(body.reason) ? ` Reason: ${str(body.reason)}` : ''}`, type, p.id).then((d) => withFollowUp(engine, event, d, Number(body.n ?? Infinity), now));
+      }
+      case 'reopened': {
+        const p = known(body.prospect_id);
+        const last = crm.thread(s, p.id).findLast((m) => m.from === 'them');
+        if (!last) return {};
+        const d = await run(`They wrote this and still have no answer:\n${quote(last.body)}`, 'mail_received', p.id, null, needsOutcome(p.id));
+        // Second time: a new stage alone is not an answer.
+        return answered(d, crm.prospect(s, p.id)!.stage, false) || (!last.body.includes('?') && hasReason(d)) ? d : mergeDecisions([d, unanswered(engine, event, p, last.body, now)]);
       }
       case 'template_declined': {
         const p = known(body.prospect_id);
@@ -202,12 +214,13 @@ function commitFirst(engine: Engine, event: StoredEvent, recs: Rec[]): void {
 }
 
 /** Did this mail lead to anything the customer or the owner will notice? */
-const answered = (d: Decision, stage: string): boolean =>
-  (d.optOuts?.length ?? 0) > 0 || (d.actions ?? []).some((a) => ['send_mail', 'book_call', 'ask_owner'].includes(a.kind)) || (d.records ?? []).some((r) => r.t === 'timer' || (r.t === 'stage' && r.stage !== stage));
+const answered = (d: Decision, stage: string, byStage = true): boolean =>
+  (d.optOuts?.length ?? 0) > 0 || (d.actions ?? []).some((a) => ['send_mail', 'book_call', 'ask_owner'].includes(a.kind)) || (d.records ?? []).some((r) => r.t === 'timer' || (byStage && r.t === 'stage' && r.stage !== stage));
+const hasReason = (d: Decision): boolean => (d.records ?? []).some((r) => r.t === 'no_reply');
 
 /** A question nobody could answer goes to the owner; their answer starts the agent again. Otherwise the customer would just hear nothing. */
 function unanswered(engine: Engine, event: StoredEvent, p: { id: string; name: string }, text: string, now: number): Decision {
-  const o = TOOLBOX.ask_owner!.run({ engine, event, now, subject: p.id, ownerText: null }, { question: `${p.name} asked something and I have no answer I may send. What should I tell them? They wrote: ${text.slice(0, 450)}` });
+  const o = TOOLBOX.ask_owner!.run({ engine, event, now, subject: p.id, ownerText: null }, { question: `${p.name} wrote and I have no answer I may send. What should I tell them? They wrote: ${text.slice(0, 450)}` });
   return o.effect ?? {};
 }
 

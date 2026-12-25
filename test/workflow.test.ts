@@ -128,8 +128,7 @@ describe('gap 6: one piece of work at a time per prospect', () => {
 
 describe('gap 7: the same call is booked once', () => {
   it('ignores a repeat in other words, but allows the same weekday later', async () => {
-    const times = ['Thursday 14:00', 'Thursday, at 2 pm', 'Thursday 14:00'];
-    const w = world((agent) => (agent === 'conversation' ? [['book_call', { when: times.shift()!, about: 'pilot' }]] : nothing));
+    const w = world((agent, t) => (agent === 'conversation' ? [['book_call', { when: /So Thursday/.test(t) ? 'Thursday, at 2 pm' : 'Thursday 14:00', about: 'pilot' }]] : nothing));
     await w.prospect();
     await w.writes('Thursday 14:00?');
     await w.writes('So Thursday, 2 pm?');

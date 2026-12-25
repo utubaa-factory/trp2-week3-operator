@@ -6,9 +6,9 @@ import type { Db } from '../store/db.ts';
 import { portable } from './history.ts';
 
 export type ToolSpec = { name: string; description: string; input: z.ZodTypeAny };
-export type ModelRequest = { agent: string; system: string; messages: ModelMessage[]; tools: ToolSpec[]; maxOutputTokens: number };
+export type ModelRequest = { agent: string; system: string; messages: ModelMessage[]; tools: ToolSpec[]; maxOutputTokens: number; /** Models that already answered this badly: asked last. */ avoid?: string[] };
 export type ToolCall = { id: string; name: string; input: unknown };
-export type ModelReply = { model: string; text: string; toolCalls: ToolCall[]; messages: ModelMessage[]; inputTokens: number; outputTokens: number; listUsd: number };
+export type ModelReply = { model: string; text: string; toolCalls: ToolCall[]; messages: ModelMessage[]; inputTokens: number; outputTokens: number; listUsd: number; /** Set when nothing in it may be used. */ bad?: { why: string; cutOff: boolean } };
 export interface Model {
   generate(role: string, req: ModelRequest, table: Models): Promise<ModelReply>;
 }
@@ -19,6 +19,18 @@ export type CallOne = (m: Models['models'][string] & { base_url: string; api_key
 export class ProviderBusy extends Error {
   constructor(readonly waitMs: number | null, message: string) {
     super(message);
+  }
+}
+
+/**
+ * The model answered, but not with something we may act on: cut off, stopped by a filter, empty or malformed. The provider
+ * works, so the model keeps serving others; whoever asked decides what to change before asking again.
+ */
+export class BadAnswer extends Error {
+  model = '';
+  listUsd = 0;
+  constructor(why: string, readonly cutOff: boolean, readonly inputTokens = 0, readonly outputTokens = 0) {
+    super(why);
   }
 }
 
@@ -68,9 +80,10 @@ export class FreeTierRouter implements Model {
     const ids = table.roles[role];
     if (!ids) throw new Error(`no model role ${role}`);
     const need = roughTokens(req);
+    const badly = new Set(req.avoid);
     let soonest = Infinity;
     const problems: string[] = [];
-    for (const id of ids) {
+    for (const id of [...ids.filter((x) => !badly.has(x)), ...ids.filter((x) => badly.has(x))]) {
       const m = table.models[id]!;
       const p = table.providers[m.provider]!;
       const api_key = this.env[p.key_env];
@@ -89,6 +102,13 @@ export class FreeTierRouter implements Model {
         return { ...r, model: id, listUsd: (r.inputTokens * m.usd_in + r.outputTokens * m.usd_out) / 1e6 };
       } catch (e) {
         const why = e instanceof Error ? e.message : String(e);
+        if (e instanceof BadAnswer) {
+          log(0, e.inputTokens + e.outputTokens, why.slice(0, 500));
+          this.failures.delete(id);
+          e.model = id;
+          e.listUsd = (e.inputTokens * m.usd_in + e.outputTokens * m.usd_out) / 1e6;
+          throw e;
+        }
         log(0, 0, why.slice(0, 500));
         // Unless the provider says how long, wait twice as long after each failure in a row: a hanging provider costs a full timeout every try.
         const row = this.failures.get(id) ?? 0;

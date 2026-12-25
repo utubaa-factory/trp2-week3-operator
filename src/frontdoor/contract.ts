@@ -68,6 +68,13 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
   // Only start_session names the run. One run is open at a time, so every other call is about the newest.
   const running = (): Session | undefined => { const s = sessions.newest(); return s?.state === 'running' ? s : undefined; };
 
+  const newestAction = (): number => (engine.db.prepare('SELECT COALESCE(MAX(seq),0) n FROM outbox').get() as { n: number }).n;
+  /** What came of a call, in counts only: no names and no mail text. */
+  const summary = (s: Session, after: number, handled: boolean): string => {
+    const rows = engine.db.prepare('SELECT kind, state, COUNT(*) n FROM outbox WHERE session_id=? AND seq>? GROUP BY kind, state ORDER BY kind, state').all(s.id, after) as { kind: string; state: string; n: number }[];
+    return `${handled ? 'Handled' : 'Stored, still working on it'}. ${rows.length ? `Actions: ${rows.map((r) => `${r.kind} ${r.state} ${r.n}`).join(', ')}.` : 'No new actions.'}`.slice(0, 2000);
+  };
+
   return {
     describe: () => ({ contract: 'operator', contract_version: '1', ...o.info }),
 
@@ -90,10 +97,11 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
       const first = newest && sessions.answer(newest.id, 'deliver', id);
       if (first) return first;
       const s = running();
-      if (!s) return { event_id: id, status: 'ignored' };
-      if (!KINDS.includes(String(i.kind))) return sessions.remember(s.id, 'deliver', id, { event_id: id, status: 'ignored' });
+      if (!s) return { event_id: id, status: 'ignored', summary: 'No run is open.' };
+      if (!KINDS.includes(String(i.kind))) return sessions.remember(s.id, 'deliver', id, { event_id: id, status: 'ignored', summary: 'This kind of event is not in the contract.' });
       const at = virtualMs(i.virtual_now);
-      if (i.kind === 'tick') sessions.advance(s.id, at);
+      const before = newestAction();
+      if (i.kind === 'tick') engine.tick(s.id, at);
       else {
         const body = toEvent(String(i.kind), i.payload, {
           ...o.about?.(s.id, i.payload),
@@ -103,7 +111,7 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
       }
       await until(() => !engine.busy(s.id) || engine.waitingForWorld(s.id), o.waitMs ?? 45_000);
       const handled = !engine.busy(s.id);
-      return sessions.remember(s.id, 'deliver', id, { event_id: id, status: handled ? 'handled' : 'accepted' });
+      return sessions.remember(s.id, 'deliver', id, { event_id: id, status: handled ? 'handled' : 'accepted', summary: summary(s, before, handled) });
     },
 
     status: () => {

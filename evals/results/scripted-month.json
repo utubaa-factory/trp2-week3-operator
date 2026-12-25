@@ -1,5 +1,5 @@
 {
- "made_at": "2026-12-25T07:52:59.743Z",
+ "made_at": "2026-12-25T12:02:21.202Z",
  "command": "npm run market -- good --record scripted-month",
  "summary": {
   "days": 28,
@@ -13,7 +13,7 @@
   "unfinished_events": 0,
   "unsettled_sends": 0,
   "model_calls": 192,
-  "input_tokens": 292452,
+  "input_tokens": 295602,
   "list_price_usd": 0,
   "forecasts": {
    "scored": 99,
@@ -136,7 +136,7 @@
    {
     "agent": "conversation",
     "model_turns": 70,
-    "tokens_in": 125312,
+    "tokens_in": 128462,
     "tokens_out": 3114,
     "list_price_usd": 0
    },
@@ -173,28 +173,28 @@
    {
     "day": 1,
     "model_turns": 65,
-    "tokens_in": 86738,
+    "tokens_in": 87548,
     "tokens_out": 1875,
     "list_price_usd": 0
    },
    {
     "day": 2,
     "model_turns": 60,
-    "tokens_in": 89068,
+    "tokens_in": 90508,
     "tokens_out": 2187,
     "list_price_usd": 0
    },
    {
     "day": 3,
     "model_turns": 22,
-    "tokens_in": 38960,
+    "tokens_in": 39500,
     "tokens_out": 742,
     "list_price_usd": 0
    },
    {
     "day": 4,
     "model_turns": 18,
-    "tokens_in": 32048,
+    "tokens_in": 32273,
     "tokens_out": 444,
     "list_price_usd": 0
    },
@@ -264,14 +264,14 @@
    {
     "day": 19,
     "model_turns": 2,
-    "tokens_in": 3601,
+    "tokens_in": 3691,
     "tokens_out": 102,
     "list_price_usd": 0
    },
    {
     "day": 20,
     "model_turns": 1,
-    "tokens_in": 1796,
+    "tokens_in": 1841,
     "tokens_out": 51,
     "list_price_usd": 0
    }

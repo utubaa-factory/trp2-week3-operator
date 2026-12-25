@@ -19,7 +19,7 @@ Tokens per source. "–" means the agent does not get that source.
 
 The role, the instructions, the trigger and the tool descriptions come on top. A token is estimated as four characters. With every model turn we save each source's hash, estimated size, budget and number of items left out, next to the provider's own token count (`manifest` in the `step` table).
 
-**What happens when a source is too large.** `prospect`, `thread` and `pipeline` are cut to their budget. At least one item always stays, and the text says how many were left out. The others are never cut, because losing a price, a rule or a promise is worse than a long prompt. If one of them outgrows its budget, the saved sizes show it.
+**What happens when a source is too large.** `prospect`, `thread` and `pipeline` are cut to their budget. At least one item always stays, and the text says how many were left out. Of one very long mail the beginning and the end stay, and the text says what is missing; the same holds for the trigger (`max_trigger_tokens`). The others are never cut, because losing a price, a rule or a promise is worse than a long prompt. If one of them outgrows its budget, the saved sizes show it.
 
 ## Where each fact lives
 

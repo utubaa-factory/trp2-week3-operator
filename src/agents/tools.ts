@@ -12,7 +12,7 @@ import type { StoredEvent } from '../store/events.ts';
 import { sha256 } from '../hash.ts';
 
 export type RunContext = { engine: Engine; event: StoredEvent; now: number; subject: string | null; ownerText: string | null; tools?: string[] };
-export type ToolOutcome = { ok: boolean; message: string; effect?: Decision };
+export type ToolOutcome = { ok: boolean; message: string; effect?: Decision; /** The call itself had the wrong form; no rule was asked. */ malformed?: boolean };
 type Tool<I extends z.ZodTypeAny = z.ZodTypeAny> = {
   description: string;
   input: I;
@@ -285,10 +285,10 @@ export const TOOLBOX: Record<string, Tool> = {
     run: (ctx) => ({ ok: true, message: 'saved', effect: optOut(ctx.engine, ctx.event, person(ctx), ctx.now) }),
   }),
   ask_owner: def({
-    description: 'Ask the owner a question you cannot answer from the context.',
-    input: z.object({ question: text(600) }),
+    description: 'Ask the owner a question you cannot answer from the context, or what to do when it is unclear what the person wants.',
+    input: z.object({ question: text(600), unclear: z.boolean().optional().describe('true when you cannot tell what the person wants') }),
     single: true,
-    run: (ctx, i) => act(ctx, { kind: 'ask_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: { question: readable(ctx, i.question) } }),
+    run: (ctx, i) => act(ctx, { kind: 'ask_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: { question: `${i.unclear ? 'UNCLEAR what they want. ' : ''}${readable(ctx, i.question)}`, ...(i.unclear ? { unclear: true } : {}) } }),
   }),
   notify_owner: def({
     description: 'Tell the owner something they should know.',
@@ -376,7 +376,12 @@ export const TOOLBOX: Record<string, Tool> = {
       return { ok: true, message: 'recorded', effect: { registryChanges: [{ kind: 'rules', id, body }] } };
     },
   }),
-  no_action: def({ description: 'Nothing should be done now.', input: z.object({ why: text(300) }), single: true, run: () => ({ ok: true, message: 'ok' }) }),
+  no_action: def({
+    description: 'Nothing should be done now. The reason is saved.',
+    input: z.object({ why: text(300) }),
+    single: true,
+    run: (ctx, i) => ({ ok: true, message: 'ok', effect: ctx.subject ? { records: [{ t: 'no_reply', subject: ctx.subject, reason: i.why }] } : {} }),
+  }),
 };
 
 export function optOut(engine: Engine, event: StoredEvent, p: { id: string; email: string | null }, now: number): Decision {

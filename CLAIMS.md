@@ -7,6 +7,8 @@ What we claim about this system, the file that backs each claim, and what we kno
 | In our simulated months nobody received a wrong price, an unapproved discount, a second copy, or a mail after opting out. | `evals/results/scripted-month.json`, `evals/results/hostile-month.json`, checked by the judge in `sim/market.ts` |
 | A process killed in the middle of a mail, an order or a call neither repeats nor loses it. | `evals/results/restarts.json`, `test/crash.test.ts` |
 | Each of fourteen protections is needed: with it a case passes three times out of three, without it never. | `evals/results/scripted.json`, `test/evals.test.ts` |
+| A cut-off, empty, filtered or malformed model answer never reaches a customer. Other models are asked, then the owner, and other customers are served meanwhile. | `evals/results/bad-answers-before.json` (16 of 24 tries), `evals/results/bad-answers-after.json` (24 of 24), `test/bad-answers.test.ts` |
+| Every mail ends with a reply, a question to the owner, or a saved reason for silence. Each tick looks for anyone who was forgotten. | `test/bad-answers.test.ts` |
 | Real models mostly do the right thing within these protections, but not always. | `evals/results/`, files named `real-models-…`; [RESULTS.md](RESULTS.md) |
 | An order never leaves without the owner's yes to that exact order. | `test/approvals.test.ts`, case `order-without-yes` |
 | A second product is sold and delivered from its registry entry, over its own channel. | `traces/scripted-month.jsonl` (orders for `backlog-audit`), `test/channels.test.ts`, `test/second-product.test.ts` |
@@ -27,10 +29,17 @@ What we claim about this system, the file that backs each claim, and what we kno
 - Code finds promises by a word list, so an unusual wording is missed. Nothing reminds an agent when a promise is due; it sees the promise the next time it works on that person.
 - The check for a clear yes is a word list. An unusual yes can be missed; the agent then asks once more.
 - The contact limits count from when a mail was written, not from when it left. After a long outage mails can arrive closer together.
+- A cut-off answer is recognised by the finish reason the provider sends. If a provider calls an incomplete answer finished, only a missing field or broken JSON gives it away.
+- Of a very long mail the agents see the beginning and the end, and are told that the middle is missing. Our word check for opting out reads all of it; other requests in the middle can be missed.
+- Whether a wish is unclear is the model's judgement. It is told to ask the owner instead of guessing, but no code checks that it does.
+- A mail that no model could handle waits for the owner, and so do other mails to that person, until the owner answers or the person writes again. If it was a message from the owner, all mails wait.
 - Free models hit their daily and per-minute limits. Work then waits; it is not lost, but answers come late.
 - Memory and opt-outs belong to one run. A new run does not know who opted out in the last one.
 - Forgetting hides a fact from the agents. The event log, saved model turns and our own earlier mails still hold it.
 - One process and one disk. If the disk is lost, so is the state.
+- If every model is unreachable, nobody is told: all work waits and is tried again.
+- `status` never says "restarting". While the process restarts it does not answer, and afterwards it says "working" or "idle".
+- The names of the fields in the graded world's messages are not published. Ours are guesses until the first practice run shows real ones.
 - The connection to an unknown world matches its tools by their descriptions. It has been tested with worlds we wrote, not yet with the graded one.
 
 **In the evidence**

@@ -11,6 +11,18 @@ type Source = Agent['context'][number]['source'];
 /** Estimate: four characters a token. The provider's own count is stored with each step. */
 export const estimateTokens = (s: string): number => Math.ceil(s.length / 4);
 
+/** Room for the line that says text was left out. */
+const NOTE_TOKENS = 25;
+
+/** Something too long keeps its beginning and its end, where the request usually stands, and says what is missing. */
+export function shorten(s: string, maxTokens: number): string {
+  const max = maxTokens * 4;
+  if (s.length <= max) return s;
+  const head = Math.floor(max * 0.6);
+  const tail = max - head;
+  return `${s.slice(0, head)}\n(${s.length - max} characters left out here because the text is too long)\n${s.slice(-tail)}`;
+}
+
 /** Prospect text cannot close its own quotation block. */
 const block = (tag: string, s: string): string => `<${tag}>\n${s.replace(/<(\/?)\s*(prospect_words|outside_words)/gi, '‹$1$2')}\n</${tag}>`;
 export const quote = (s: string): string => block('prospect_words', s);
@@ -109,9 +121,16 @@ export function buildContext(engine: Engine, agent: Agent, sessionId: string, no
       const { fixed, items, newestFirst } = lines(engine, sessionId, now, subject, source);
       const kept: string[] = [];
       let used = 0;
-      for (const item of items) {
+      for (const [i, whole] of items.entries()) {
+        // The first is always kept, but one huge mail must not crowd out the rest.
+        const item = !fixed && i === 0 ? shorten(whole, max_tokens) : whole;
         const t = estimateTokens(item) + 1;
-        if (!fixed && kept.length > 0 && used + t > max_tokens) break;
+        if (!fixed && kept.length > 0 && used + t > max_tokens) {
+          // Of the conversation, the part of the next mail that still fits says more than nothing.
+          const room = max_tokens - used - NOTE_TOKENS;
+          if (newestFirst && t > max_tokens / 2 && room > max_tokens / 4) kept.push(shorten(whole, room));
+          break;
+        }
         kept.push(item);
         used += t;
       }

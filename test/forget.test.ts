@@ -8,7 +8,7 @@ it('a forgotten fact is gone from the mail it came from and from its older versi
     [['update_memory', { replace: [{ id: 1, text: 'Her son is in hospital' }] }]],
     [['update_memory', { forget: [2] }]],
   ];
-  const w = world((agent) => (agent === 'conversation' ? (answers.shift() ?? nothing) : nothing));
+  const w = world((agent) => (agent === 'conversation' ? [...(answers.shift() ?? []), ...nothing] : nothing));
   await w.prospect();
   await w.writes('My son is ill, so I am slow.');
   await w.writes('My son is in hospital now.');

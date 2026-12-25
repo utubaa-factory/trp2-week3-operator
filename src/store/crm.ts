@@ -18,6 +18,8 @@ export type Rec =
   | { t: 'forget'; id: number }
   | { t: 'kept'; id: number }
   | { t: 'timer'; key: string; subject: string; dueMs: number; body: Record<string, unknown> }
+  /** Their mail needs no answer from us, and why. */
+  | { t: 'no_reply'; subject: string; reason: string }
   | { t: 'event'; key: string; body: Record<string, unknown> };
 
 const norm = (email: string): string => email.trim().toLowerCase();
@@ -136,7 +138,7 @@ export class Crm {
             .run(s, r.id, r.name, r.email ? norm(r.email) : null, r.company ?? null, r.role ?? null, r.notes ?? null, owner.pipeline.stages[0]!);
           break;
         case 'inbound':
-          this.db.prepare('INSERT INTO inbound (event_seq,session_id,subject,title,body) VALUES (?,?,?,?,?)').run(e.seq, s, r.subject, r.title ?? null, r.body);
+          this.db.prepare('INSERT INTO inbound (event_seq,session_id,subject,title,body) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING').run(e.seq, s, r.subject, r.title ?? null, r.body);
           break;
         case 'stage':
           this.setStage(s, r.subject, r.stage, nowMs, r.productId);
@@ -152,6 +154,9 @@ export class Crm {
           break;
         case 'timer':
           this.db.prepare('INSERT INTO timer (session_id,key,subject,due_ms,body,source_event) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING').run(s, r.key, r.subject, r.dueMs, JSON.stringify(r.body), e.seq);
+          break;
+        case 'no_reply':
+          this.db.prepare('INSERT INTO no_reply (event_seq,session_id,subject,reason) VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET reason=excluded.reason').run(e.seq, s, r.subject, r.reason);
           break;
         case 'event':
           this.events.put(s, r.key, r.body, null, { origin: 'internal' });
@@ -179,6 +184,27 @@ export class Crm {
     if (same && same.state !== 'current') this.db.prepare("UPDATE memory SET state='current', replaced_by=NULL, due=?, source=?, source_event=?, at_ms=? WHERE seq=?").run(r.due ?? null, r.source ?? 'unknown', e.seq, nowMs, same.seq);
     const seq = same?.seq ?? this.db.prepare('INSERT INTO memory (session_id,subject,kind,body,due,source,source_event,at_ms) VALUES (?,?,?,?,?,?,?,?)').run(s, r.subject, r.kind, r.body, r.due ?? null, r.source ?? 'unknown', e.seq, nowMs).lastInsertRowid;
     if (r.replaces !== undefined && r.replaces !== Number(seq)) this.db.prepare("UPDATE memory SET state='replaced', replaced_by=? WHERE session_id=? AND seq=? AND state='current'").run(seq, s, r.replaces);
+  }
+
+  /**
+   * People who wrote last and for whom nothing exists: no reply on its way or sent, no question to the owner, no work or
+   * timer waiting, and no saved reason to stay quiet. Each such mail is put back in line once; if that also leads to
+   * nothing, the handler asks the owner. Call inside a transaction.
+   */
+  reopenForgotten(s: string, nowMs: number): void {
+    const { opted_out } = this.owner(s, nowMs).pipeline;
+    const rows = this.db
+      .prepare(
+        `SELECT p.id, i.seq FROM prospect p JOIN (SELECT subject, MAX(event_seq) seq FROM inbound WHERE session_id=?1 GROUP BY subject) i ON i.subject=p.id
+         WHERE p.session_id=?1 AND p.stage<>?2
+           AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.session_id=?1 AND o.source_event>=i.seq AND json_extract(o.action,'$.subject')=p.id
+             AND o.kind IN ('send_mail','book_call','place_order','ask_owner') AND o.state NOT IN ('blocked','declined','stale','dead'))
+           AND NOT EXISTS (SELECT 1 FROM event e WHERE e.session_id=?1 AND e.lane IN (p.id, p.email) AND e.state IN ('pending','processing'))
+           AND NOT EXISTS (SELECT 1 FROM timer t WHERE t.session_id=?1 AND t.subject=p.id AND t.state='waiting')
+           AND NOT EXISTS (SELECT 1 FROM no_reply n WHERE n.session_id=?1 AND n.subject=p.id AND n.event_seq>=i.seq)`,
+      )
+      .all(s, opted_out) as { id: string; seq: number }[];
+    for (const r of rows) this.events.put(s, `reopened/${r.seq}`, { type: 'reopened', prospect_id: r.id }, null, { origin: 'internal' });
   }
 
   timersDue(): boolean {

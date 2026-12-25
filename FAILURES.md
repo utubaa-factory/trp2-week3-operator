@@ -42,6 +42,17 @@ We let free real models play the same simulated week twice. We read every step o
 
 We have not played a third real week, so these last four fixes are shown by tests only.
 
+**Answers that are not usable**
+
+Found by asking what happens when a model's answer is cut off. `npm run evals:bad-answers` lets a model server answer one customer badly in eight ways, for one, two or all tries. Before: 16 of 24 tries passed. After: 24 of 24 (`evals/results/bad-answers-before.json`, `bad-answers-after.json`).
+
+| What happened | What we changed | Kept fixed by |
+|---|---|---|
+| A reply cut off in the middle of a mail, but with valid JSON, was sent: "Thanks for asking. The pilot covers up to" | Only a normal finish is accepted | `test/bad-answers.test.ts` |
+| A reply cut off before its tool call, or empty, was asked for again with the same prompt, without end. Every model was paused, so the other customers waited too. | A bad answer no longer pauses a model. The next try goes to another model, says what was wrong, and gets more room after a cut. After four the owner is asked, and a yes starts it again. | `test/bad-answers.test.ts` |
+| An agent could save a fact and stop, and nobody noticed that the mail had no answer | The agent is asked for an outcome; without one the owner is asked. A tick puts forgotten mails back in line. | `test/bad-answers.test.ts` |
+| One huge mail made a prompt of about 150,000 tokens, more than a free model takes | The beginning and end are kept, and the cut is stated | `test/bad-answers.test.ts` |
+
 **In earlier single tries**
 
 | What happened | What we changed | Kept fixed by |

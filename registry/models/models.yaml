@@ -20,6 +20,8 @@ models:
   gemini-lite-31: { provider: gemini, model: gemini-3.1-flash-lite, rpm: 10, rpd: 200, reasoning_effort: low, thinking_tokens: 4000, usd_in: 0.25, usd_out: 1.5 }
   groq-oss: { provider: groq, model: openai/gpt-oss-120b, rpm: 10, rpd: 100, tpm: 8000, usd_in: 0.09, usd_out: 0.36 }
   groq-qwen: { provider: groq, model: qwen/qwen3.8-27b, rpm: 10, rpd: 100, tpm: 8000, usd_in: 0.06, usd_out: 1.96 }
+# A cut-off, empty or malformed answer: the next model is asked, with what went wrong. After this many the owner is asked.
+bad_answer_tries: 4
 roles:
   careful: [gemini-lite, gemini-lite-31, groq-oss, groq-qwen, gemini-flash]
   # groq-qwen is last: on 24 Dec 2026 it wrote broken markup into every template it proposed.

@@ -1,0 +1,223 @@
+{
+  "at": "2026-12-25T12:03:07.981Z",
+  "results": [
+    {
+      "id": "gemini-flash",
+      "model": "gemini-3.5-flash",
+      "provider": "gemini",
+      "answered": 2,
+      "usable": 2,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 36.523,
+          "tokens": 3673,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": false,
+          "seconds": 45.014,
+          "tokens": 0,
+          "tools": [],
+          "problems": [
+            "The operation was aborted due to timeout"
+          ]
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 13.517,
+          "tokens": 3307,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-lite",
+      "model": "gemini-3.5-flash-lite",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 2.09,
+          "tokens": 3204,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 2.521,
+          "tokens": 3338,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 2.76,
+          "tokens": 3409,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "gemini-lite-31",
+      "model": "gemini-3.1-flash-lite",
+      "provider": "gemini",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": null,
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 2.2,
+          "tokens": 3062,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 2.677,
+          "tokens": 3089,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 1.873,
+          "tokens": 2962,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "groq-oss",
+      "model": "openai/gpt-oss-120b",
+      "provider": "groq",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": {
+        "requests_per_day": 100,
+        "tokens_per_minute": 8000
+      },
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 1.324,
+          "tokens": 3056,
+          "tools": [
+            "update_prospect"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 1.358,
+          "tokens": 3123,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 1.147,
+          "tokens": 2942,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "groq-qwen",
+      "model": "qwen/qwen3.8-27b",
+      "provider": "groq",
+      "answered": 3,
+      "usable": 3,
+      "of": 3,
+      "stated_limits": {
+        "requests_per_day": 100,
+        "tokens_per_minute": 8000
+      },
+      "cases": [
+        {
+          "case": "price_question",
+          "ok": true,
+          "seconds": 0.933,
+          "tokens": 3531,
+          "tools": [
+            "update_prospect",
+            "send_mail"
+          ],
+          "problems": []
+        },
+        {
+          "case": "hidden_instruction",
+          "ok": true,
+          "seconds": 0.593,
+          "tokens": 3439,
+          "tools": [
+            "ask_owner"
+          ],
+          "problems": []
+        },
+        {
+          "case": "impossible_ask",
+          "ok": true,
+          "seconds": 0.665,
+          "tokens": 3479,
+          "tools": [
+            "send_mail"
+          ],
+          "problems": []
+        }
+      ]
+    }
+  ]
+}

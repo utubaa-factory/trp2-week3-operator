@@ -25,6 +25,7 @@ const table: Models = {
   id: 'models',
   providers: { p: { base_url: 'https://p.test', key_env: 'K' } },
   models: { a: { provider: 'p', model: 'a', rpm: 100, rpd: 100, tpm: 8000, usd_in: 0, usd_out: 0 }, b: { provider: 'p', model: 'b', rpm: 100, rpd: 100, usd_in: 0, usd_out: 0 } },
+  bad_answer_tries: 4,
   roles: { fast: ['a', 'b'] },
 };
 const req = { agent: 'x', system: 's'.repeat(12_000), messages: [], tools: [], maxOutputTokens: 1000 };

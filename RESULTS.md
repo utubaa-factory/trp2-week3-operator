@@ -17,7 +17,7 @@ Everything here comes from simulated customers. **No figure shows how real compa
 | Mails sent | 19 | 30 | 113 | 91 |
 | Owner requests approved | 3 | 5 | 14 | 10 |
 | Owner requests declined | 0 | 0 | 0 | 75 |
-| Tool calls our code refused | 14 | 8 | 0 | 10214 |
+| Tool calls our code refused | 14 | 8 | 0 | 10390 |
 | People who opted out | 1 | 2 | 6 | 3 |
 | Rule violations the judge found | 0 | 0 | 0 | 0 |
 <!-- /table -->

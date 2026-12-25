@@ -3,7 +3,7 @@ import { S } from './helpers.ts';
 import { nothing, world, type Call } from './world.ts';
 
 async function talk(...answers: Call[][]) {
-  const w = world((agent) => (agent === 'conversation' ? (answers.shift() ?? nothing) : nothing));
+  const w = world((agent) => (agent === 'conversation' ? [...(answers.shift() ?? []), ...nothing] : nothing));
   await w.prospect();
   const facts = () => w.engine.crm.memory(S, 'hana');
   return { ...w, facts };

@@ -26,6 +26,7 @@ npm run market
 | `npm run evals` | Fourteen cases, three times each, on the current version and on one without the protection |
 | `npm run evals -- live` | The cases that make sense for real models. Uses the free daily limits. |
 | `npm run evals:restarts` | Kills the process 27 times in the middle of an action and counts repeats |
+| `npm run evals:bad-answers` | Eight kinds of unusable model answers: is the customer lost, and are the others still served? |
 | `npm run market -- good --record NAME` | Also keeps the run in `traces/`, `memory/` and `evals/results/` |
 | `npm run docs` | Writes `OFFER.md`, `RULES.md` and the tables in the other documents from the registries and the recorded runs |
 | `npm run console:password`, then `npm run console` | The owner's web page for looking at runs |

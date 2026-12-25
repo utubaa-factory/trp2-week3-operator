@@ -125,6 +125,8 @@ export const Agent = z
     model_role: z.string().default('fast'),
     max_turns: z.number().int().min(1).max(10).default(4),
     max_output_tokens: z.number().int().positive().default(2000),
+    /** What happened is shown up to this size; of something longer, the beginning and the end. */
+    max_trigger_tokens: z.number().int().positive().default(3000),
     tools: z.array(z.string()).default([]),
     context: z.array(z.object({ source: z.enum(SOURCES), max_tokens: z.number().int().positive() }).strict()).default([]),
     triggers: z.array(z.string()).default([]),
@@ -141,6 +143,8 @@ export const Models = z
       z.object({ provider: z.string(), model: z.string(), rpm: z.number().positive(), rpd: z.number().positive(), tpm: z.number().positive().optional(), reasoning_effort: z.string().optional(), thinking_tokens: z.number().int().positive().optional(), usd_in: z.number(), usd_out: z.number() }).strict(),
     ),
     roles: z.record(z.array(z.string()).min(1)),
+    /** Unusable answers to one event before the owner is asked. */
+    bad_answer_tries: z.number().int().positive().default(4),
   })
   .strict()
   .refine((m) => Object.values(m.models).every((x) => m.providers[x.provider]), 'unknown provider')
