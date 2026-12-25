@@ -8,7 +8,7 @@ COPY src src
 COPY sim sim
 COPY registry registry
 COPY test/restart.smoke.mjs test/restart.smoke.mjs
-COPY world/world.yaml world/world.yaml
+COPY market market
 RUN mkdir -p /data data && chown node:node /data data
 USER node
 EXPOSE 8140

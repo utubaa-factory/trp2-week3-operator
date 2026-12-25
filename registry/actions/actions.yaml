@@ -1,5 +1,6 @@
 # Default tier per action. An action kind that is not listed here is never allowed.
 # if_yes and if_no: what the owner is told will happen; {who} is the person or thing it is about.
+# channels: a product's delivery_channel can name another service. A channel that is not listed cannot be ordered through.
 # contacts_person: the opt-out rule applies. service: which outside service carries it out.
 id: actions
 actions:
@@ -8,7 +9,7 @@ actions:
   book_call: { tier: act_and_tell, contacts_person: true, service: calendar }
   update_pipeline: { tier: act, contacts_person: false, service: pipeline }
   place_order:
-    { tier: wait_for_owner, contacts_person: false, service: delivery, if_yes: "One order for {who} goes to delivery, at the price shown.", if_no: "Nothing is ordered. The agent hears your reason and tells {who}." }
+    { tier: wait_for_owner, contacts_person: false, service: delivery, channels: { factory_contract_v1: delivery, owner_handoff: handoff }, if_yes: "One order for {who} goes to delivery, at the price shown.", if_no: "Nothing is ordered. The agent hears your reason and tells {who}." }
   approve_template:
     { tier: wait_for_owner, contacts_person: false, service: registry, if_yes: "This wording goes to the people waiting for it, and to later ones without asking again. Only the name, the company and the current price are filled in.", if_no: "This wording is never sent. The agent may propose another." }
   change_product:

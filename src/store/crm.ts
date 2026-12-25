@@ -5,6 +5,7 @@ import type { Events, StoredEvent } from './events.ts';
 
 export type Prospect = { id: string; name: string; email: string | null; company: string | null; role: string | null; notes: string | null; stage: string; product_id: string | null };
 export type Memory = { id: number; at_ms: number; kind: 'fact' | 'commitment'; body: string; due: string | null; source: string };
+export type Forecast = { subject: string; stage: string; target: string; p: number; made_ms: number; due_ms: number; outcome: number | null; scored_ms: number | null };
 export type ThreadItem = { from: 'us' | 'them'; title: string | null; body: string; state: string };
 
 /** What an event taught us. Applied in one transaction with the event's actions. */
@@ -76,7 +77,32 @@ export class Crm {
     if (!this.canMove(s, p.stage, stage, nowMs)) return;
     this.db.prepare('UPDATE prospect SET stage=? WHERE session_id=? AND id=?').run(stage, s, p.id);
     if (closed.includes(stage)) this.db.prepare("UPDATE timer SET state='cancelled' WHERE session_id=? AND subject=? AND state='waiting'").run(s, p.id);
+    this.forecast(s, p.id, stage, nowMs);
     this.events.put(s, `stage/${p.id}/${stage}`, { type: 'stage_changed', prospect_id: p.id, stage }, null, { origin: 'internal' });
+  }
+
+  /** Scores what this move settles, then writes down the chance for the new stage: the prior, moved by the outcomes so far. */
+  private forecast(s: string, subject: string, stage: string, nowMs: number): void {
+    const { forecasts: f, pipeline } = this.owner(s, nowMs);
+    if (!f) return;
+    this.scoreOverdue(s, nowMs);
+    if (stage === f.target || pipeline.closed.includes(stage))
+      this.db.prepare('UPDATE forecast SET outcome=?, scored_ms=? WHERE session_id=? AND subject=? AND outcome IS NULL').run(Number(stage === f.target), nowMs, s, subject);
+    const prior = f.prior[stage];
+    if (prior === undefined) return;
+    const seen = this.db.prepare('SELECT COUNT(*) n, COALESCE(SUM(outcome),0) hits FROM forecast WHERE session_id=? AND stage=? AND target=? AND outcome IS NOT NULL').get(s, stage, f.target) as { n: number; hits: number };
+    this.db.prepare('INSERT OR IGNORE INTO forecast (session_id,subject,stage,target,p,made_ms,due_ms) VALUES (?,?,?,?,?,?,?)')
+      .run(s, subject, stage, f.target, (prior * f.prior_weight + seen.hits) / (f.prior_weight + seen.n), nowMs, nowMs + f.within_days * 86_400_000);
+  }
+  private scoreOverdue(s: string, nowMs: number): void {
+    this.db.prepare('UPDATE forecast SET outcome=0, scored_ms=due_ms WHERE session_id=? AND outcome IS NULL AND due_ms<?').run(s, nowMs);
+  }
+  /** Every forecast with its outcome. `brier` is the mean squared error: 0 is perfect, always saying 50% gives 0.25. */
+  forecasts(s: string, nowMs: number): { list: Forecast[]; open: number; scored: number; brier: number | null } {
+    this.scoreOverdue(s, nowMs);
+    const list = this.db.prepare('SELECT subject,stage,target,p,made_ms,due_ms,outcome,scored_ms FROM forecast WHERE session_id=? ORDER BY made_ms, rowid').all(s) as Forecast[];
+    const done = list.filter((x) => x.outcome !== null);
+    return { list, open: list.length - done.length, scored: done.length, brier: done.length ? done.reduce((n, x) => n + (x.p - x.outcome!) ** 2, 0) / done.length : null };
   }
 
   /** An action really happened: move its prospect. Call inside a transaction. */
@@ -105,8 +131,8 @@ export class Crm {
         case 'memory':
           this.remember(e, r, nowMs);
           break;
-        case 'forget': // the words go; that something was forgotten, and when it was learned, stays
-          this.db.prepare("UPDATE memory SET state='forgotten', body='forgotten ' || seq, due=NULL WHERE session_id=? AND seq=?").run(s, r.id);
+        case 'forget':
+          this.forget(s, r.id);
           break;
         case 'kept':
           this.db.prepare("UPDATE memory SET state='done' WHERE session_id=? AND seq=? AND state='current'").run(s, r.id);
@@ -118,6 +144,19 @@ export class Crm {
           this.events.put(s, r.key, r.body, null, { origin: 'internal' });
       }
     }
+  }
+
+  /**
+   * The words go from this entry, from the older versions it replaced, and from what they came from: that whole mail, or the
+   * notes of the prospect list. That something was forgotten, and when it was learned, stays.
+   */
+  private forget(s: string, id: number): void {
+    for (const older of this.db.prepare("SELECT seq FROM memory WHERE session_id=? AND replaced_by=? AND state='replaced'").all(s, id) as { seq: number }[]) this.forget(s, older.seq);
+    const m = this.db.prepare('SELECT subject, source_event FROM memory WHERE session_id=? AND seq=?').get(s, id) as { subject: string; source_event: number } | undefined;
+    if (!m) return;
+    this.db.prepare("UPDATE memory SET state='forgotten', body='forgotten ' || seq, due=NULL WHERE session_id=? AND seq=?").run(s, id);
+    this.db.prepare("UPDATE inbound SET title=NULL, body='(removed at their request)' WHERE session_id=? AND event_seq=? AND subject=?").run(s, m.source_event, m.subject);
+    this.db.prepare("UPDATE prospect SET notes=NULL WHERE session_id=? AND id=? AND EXISTS (SELECT 1 FROM event WHERE seq=? AND json_extract(body,'$.type')='prospect_added')").run(s, m.subject, m.source_event);
   }
 
   private remember(e: StoredEvent, r: Extract<Rec, { t: 'memory' }>, nowMs: number): void {

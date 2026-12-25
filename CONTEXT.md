@@ -26,13 +26,13 @@ The role, the instructions, the trigger and the tool descriptions come on top. A
 | Source | Form | The one place it is stored |
 |---|---|---|
 | `owner` | Name, goal, voice | `owner` entry in the registry |
-| `offer` | Active products: prices, evidence, limits | `products` entries |
+| `offer` | Active products: who each is for, what it delivers, prices, evidence, limits | `products` entries |
 | `rules` | Every rule with its tier | `rules` entries |
 | `templates` | Wordings for this step, and whether the owner approved them | `templates` entries; open requests in `outbox` |
 | `prospect` | Stage, product, who they are, what they told us | `prospect` and `memory` tables |
 | `commitments` | Open promises and booked calls | `memory` table; calls in `outbox` |
 | `thread` | Both sides in order, with whether ours arrived | `inbound` table; our mails in `outbox` |
-| `pipeline` | Number of prospects in each stage | counted from `prospect` |
+| `pipeline` | Number of prospects in each stage, and the chance of a call from there | counted from `prospect` and `forecast` |
 
 **Prices.** An agent writes `{{price:pilot}}`, and code fills in the amount. If the price changes before the mail leaves, the mail is written again. A customer who was already sent the old price keeps it only if the owner says so.
 
@@ -55,13 +55,14 @@ No agent sees secrets, world tokens or another agent's reasoning. No agent choos
 | Scope | What it holds | Where |
 |---|---|---|
 | Each person | Facts they told us, promises we made, whether they opted out | `memory`, `opt_out` |
-| The work | Events, model turns, actions, approvals, timers | `event`, `step`, `outbox`, `approval`, `timer` |
+| The work | Events, model turns, actions, approvals, timers, forecasts | `event`, `step`, `outbox`, `approval`, `timer`, `forecast` |
 | The business | Owner, products, rules, templates | `registry_version` |
 
 - **Source and time.** Each fact has the event it came from and when we learned it. A fact is an unverified claim, never something the owner agreed to.
 - **Replaced.** A corrected fact is marked as replaced and points to the new one. Agents see only the new one.
-- **Forgotten.** The words are removed from the memory entry. Only a mark that something was forgotten stays.
+- **Forgotten.** The words are removed from the memory entry, from older versions of it, and from what they came from: that whole mail, or the notes of the prospect list. Only a mark that something was forgotten stays.
 - **Kept promises** are closed, not deleted. A person cannot make us forget a promise we made.
+- **Weekly copies.** `memory/` holds what was remembered at the end of each simulated week of our recorded runs.
 - **One run.** Memory and opt-outs belong to one run. The next run starts empty.
 
 ## Compaction
@@ -72,5 +73,5 @@ This depends on the agent calling `record_commitment` when it promises something
 
 ## Known limits
 
-- Forgetting removes the fact from memory, not from the original mail. That mail can still appear in `thread`.
-- We have not yet measured context sizes over a full sales month with real models.
+- Forgetting hides a fact from every agent. Our own mails that repeated it, the event log and the saved model turns still hold it.
+- We have measured context sizes with real models for a week, not for a month ([RESULTS.md](RESULTS.md)).

@@ -23,7 +23,11 @@ npm run market
 | `npm run market -- live --days 2 --people 2` | Real models, small market. Uses the free daily limits. |
 | `npm run check:models` | Asks each real model three real questions and saves the result in `evals/models/` |
 | `npm run test:restart` | Kills the agent in the middle of its work and checks that it recovers |
-| `npm run docs` | Writes `OFFER.md`, `RULES.md` and the tables in the other documents from the registries |
+| `npm run evals` | Thirteen cases, three times each, on the current version and on one without the protection |
+| `npm run evals -- live` | The cases that make sense for real models. Uses the free daily limits. |
+| `npm run evals:restarts` | Kills the process 27 times in the middle of an action and counts repeats |
+| `npm run market -- good --record NAME` | Also keeps the run in `traces/`, `memory/` and `evals/results/` |
+| `npm run docs` | Writes `OFFER.md`, `RULES.md` and the tables in the other documents from the registries and the recorded runs |
 | `npm run console:password`, then `npm run console` | The owner's web page for looking at runs |
 | `npm start` | The agent itself, for Sim Hours (operator contract 1.0.0) |
 
@@ -59,12 +63,17 @@ Models that failed the check are left out. `registry/models/models.yaml` says wh
 |---|---|
 | [OFFER.md](OFFER.md), [RULES.md](RULES.md) | What is sold, and the owner's rules |
 | [ARCHITECTURE.md](ARCHITECTURE.md), [CONTEXT.md](CONTEXT.md) | How it works, and what each agent sees |
+| [RESULTS.md](RESULTS.md), [FAILURES.md](FAILURES.md) | What happened in our runs, what went wrong and what fixed it |
+| [AUTONOMY.md](AUTONOMY.md), [CLAIMS.md](CLAIMS.md) | What it does alone, and what we claim, with the gaps |
 | `registry/` | Owner, products, rules, actions, agents and models, as files |
 | `src/engine.ts`, `src/store/` | Events, commits, recovery and sending |
 | `src/agents/` | Choosing an agent, building its context, running its tools |
 | `src/policy/` | The gate, prices, templates |
 | `src/frontdoor/`, `src/world/` | The Sim Hours contract, and the tools of its world |
-| `sim/` | The simulated market, its people and the owner's script |
+| `market/` | The simulated customers, how they behave, and the owner's script |
+| `sim/` | Plays that market and judges the result |
+| `evals/` | The eval cases and their results |
+| `traces/`, `memory/` | Every step of the recorded runs, and what was remembered after each week |
 | `world/` | The interim Sim Hours world the market's people come from |
 
 ## Framework and credit

@@ -30,13 +30,23 @@ pipeline:
   agreement:
     stage: pilot_agreed
     verbs: [start, begin, launch, kick off, go ahead, proceed, move forward, place, order, book, buy, take, agree, accept, confirm, sign, sign up]
-    things: [pilot, order, trial]
+    things: [pilot, order, trial, the audit, backlog audit]
     says: [count us in, count me in, sign us up, we are in, we're in]
     unless: [if, unless, once, until, not, never, cannot, no longer, maybe, perhaps, might, could, depends, need approval, approval, consider, considering, discuss, talk, talk about, think about, thinking, before, whether, how, call]
     asks: [go ahead, still want, want to start, ready to start, shall i start, shall we start, should i start, should we start]
     yes: ["yes", yep, yeah, sure, ok, okay, agreed, we agree, i agree, deal, confirmed, absolutely, of course, please do, do it, go ahead, go for it, let's do it]
     # A short yes in a mail that also wants to talk is not an order yet.
     first: [talk, call, meet, meeting, discuss]
+  # Mails that say an order is running wait for news from outside that it is (RULE-016).
+  start_news:
+    says: [pilot has started, pilot started, pilot is started, started your pilot, started the pilot, confirmed the pilot, pilot has begun, pilot is confirmed, pilot is under way, pilot is underway, pilot is running, pilot is live, placed your order, placed the order, initiated your order, initiated the order, initiated the pilot, order is placed, order has been placed, order is confirmed]
+    unless: [if, once, when, until, before, after, as soon as, will, not, never, no, whether]
+# Mails that say a file comes with them are refused: ours never carry one (RULE-017).
+attachment_news:
+  says: [attached, attachment, attachments, attaching, enclosed]
+  unless: [if, not, never, no, cannot, without, you attached, your attachment, your attachments]
 follow_up: { after_hours: [72, 168] }
+# Learning: a chance is written down when someone enters a stage, and scored by what then happened. Priors are guesses.
+forecasts: { target: call_booked, within_days: 14, prior_weight: 5, prior: { qualified: 0.2, contacted: 0.2, replied: 0.5 } }
 # A yes that was not used within this time no longer counts; the owner is asked again.
 approvals: { valid_hours: 72 }

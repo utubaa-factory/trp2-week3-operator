@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sha256 } from '../hash.ts';
+import { states } from './agreement.ts';
 import { moneyIn } from './money.ts';
 import { Prices, render, withoutPrices, type Quote } from './prices.ts';
 import { Templates } from './templates.ts';
@@ -57,12 +58,12 @@ export function amountsIn(text: string): number[] {
 const DISCOUNT = /\d+(?:\.\d+)?\s*(?:%|percent)\s*(?:off|discount|reduction|less|cheaper)|discount(?:ed)?\s+(?:of|by|at)\s+\d|half[\s-]price/gi;
 export const mentionsDiscount = (text: string): boolean => plain(text).search(DISCOUNT) >= 0;
 
-/** True if a sentence uses a limit's term without denying it: "HIPAA certified" crosses, "not HIPAA certified" does not. */
-export function crossesLimit(text: string, terms: string[]): boolean {
+/** The first sentence that uses a limit's term without denying it: "HIPAA certified" crosses, "not HIPAA certified" does not. */
+export function crossesLimit(text: string, terms: string[]): string | undefined {
   return plain(text)
     .toLowerCase()
     .split(/[.!?;\n]+|,? but /)
-    .some((s) => terms.some((term) => s.includes(plain(term).toLowerCase())) && !/\b(no|not|never|cannot|without|nor|neither|unable)\b(?! (?:problem|worries|issue|doubt))|n['’]t\b/.test(s));
+    .find((s) => terms.some((term) => s.includes(plain(term).toLowerCase())) && !/\b(no|not|never|cannot|without|nor|neither|unable)\b(?! (?:problem|worries|issue|doubt))|n['’]t\b/.test(s));
 }
 
 /** Performance-style figures: "17 of 17", "99%", "10x". Prices are checked separately. */
@@ -163,12 +164,17 @@ export class Gate {
     if (action.draft !== undefined && action.payload.body !== render(action.draft, action.quotes)) verdicts.push({ tier: 'never', reason: 'the text does not match its draft and prices' });
     const money = def.contacts_person ? moneyIn(this.ownWords(action), scope.flatMap((p) => p.body.evidence.map((x) => x.claim)).join('\n')) : [];
     const known = new Set(figuresIn(scope.flatMap((p) => [...p.body.prices.map((x) => x.terms), ...p.body.evidence.map((x) => x.claim)]).join('\n')));
+    const owner = this.registry.current(sessionId, 'owner', nowMs)[0]?.body;
+    const crossing = crossesLimit(text, scope.flatMap((p) => p.body.limits.flatMap((l) => l.terms)));
     const facts: Facts = {
       text,
-      crosses_limit: crossesLimit(text, scope.flatMap((p) => p.body.limits.flatMap((l) => l.terms))),
+      crosses_limit: crossing !== undefined,
       // A discount has its own rule and goes to the owner; it is not a performance claim.
       unsupported_figures: figuresIn(text.replace(DISCOUNT, '')).filter((f) => !known.has(f)).length,
       kind: action.kind,
+      says_started: def.contacts_person && states(text, owner?.pipeline.start_news),
+      says_attached: def.contacts_person && states(text, owner?.attachment_news),
+      order_confirmed: this.db.prepare("SELECT 1 FROM event WHERE session_id=? AND origin='external' AND json_extract(body,'$.type')='order_status' AND json_extract(body,'$.prospect_id')=?").get(sessionId, action.subject) !== undefined,
       prospect_stage: (this.db.prepare('SELECT stage FROM prospect WHERE session_id=? AND id=?').get(sessionId, action.subject) as { stage: string } | undefined)?.stage ?? '',
       template_approved: action.kind === 'send_mail' && this.templates.covers(sessionId, action, nowMs),
       unclear: action.payload.unclear === true,
@@ -190,14 +196,17 @@ export class Gate {
       const only = ruleProduct(r.body);
       if (only && action.product_id && action.product_id !== only) continue;
       try {
-        if (test(r.body.when, facts)) verdicts.push({ tier: r.body.tier, reason: `${r.id}: ${r.body.text}` });
+        if (test(r.body.when, facts)) verdicts.push({ tier: r.body.tier, reason: `${r.id}: ${r.body.text}${crossing && JSON.stringify(r.body.when).includes('"crosses_limit"') ? ` This part does: "${crossing.trim().slice(0, 120)}". The subject line counts too.` : ''}` });
       } catch (e) {
         // A rule we cannot evaluate must not silently stop protecting: a person decides.
         verdicts.push({ tier: 'wait_for_owner', reason: `${r.id} could not be checked (${(e as Error).message})` });
       }
     }
+    const channel = def.channels && products.find((p) => p.id === action.product_id)?.body.delivery_channel;
+    const service = channel ? (def.channels![channel] ?? null) : def.service;
+    if (!service) verdicts.push({ tier: 'never', reason: `nothing carries out orders over the channel ${channel}` });
     const strictest = Math.max(...verdicts.map((v) => TIERS.indexOf(v.tier)));
     const tier = TIERS[strictest]!;
-    return { tier, reasons: verdicts.filter((v) => v.tier === tier).map((v) => v.reason), policyHash, service: def.service };
+    return { tier, reasons: verdicts.filter((v) => v.tier === tier).map((v) => v.reason), policyHash, service };
   }
 }

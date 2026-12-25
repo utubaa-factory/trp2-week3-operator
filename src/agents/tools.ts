@@ -38,7 +38,7 @@ function person(ctx: RunContext) {
   return p;
 }
 /** Their newest mail, and the last one of ours that had reached them by then. */
-function exchange(ctx: RunContext, p: Prospect): { theirs: string; ours: string | null } {
+export function exchange(ctx: RunContext, p: Prospect): { theirs: string; ours: string | null } {
   const thread = ctx.engine.crm.thread(ctx.event.session_id, p.id);
   const reading = ctx.event.body.type === 'mail_received';
   const at = reading ? thread.length : thread.findLastIndex((m) => m.from === 'them');
@@ -82,10 +82,23 @@ function compose(ctx: RunContext, p: Prospect, i: { subject: string; body: strin
   if (blank) return `"${blank[0]}" is a blank nobody fills in; leave it out, and end the mail without a name`;
   const typed = moneyIn(`${i.subject}\n${i.body}`).find((m) => prices.some((q) => q.amount === m.amount));
   if (typed) return `write the placeholder instead of "${typed.text}"`;
+  const proven = ctx.engine.registry.current(s, 'products', ctx.now).filter((x) => x.body.status === 'active' && (!i.product_id || x.id === i.product_id)).flatMap((x) => x.body.evidence.map((e) => e.id));
+  const wrong = i.claims.filter((c) => !proven.includes(c));
+  if (wrong.length) return `RULE-006: claims must be evidence ids of this product. ${wrong.map((c) => `"${c}"`).join(', ')} is not one. ${proven.length ? `The ids are: ${proven.join(', ')}, or none` : 'This product has none, so claim no result'}`;
   const again = ctx.event.origin === 'internal' && ctx.event.body.type === 'redraft' ? String(ctx.event.body.ref) : undefined;
   const step = ctx.engine.crm.wrote(s, p.id) ? ctx.event.event_key : 'first';
   return { kind: 'send_mail', subject: p.id, step, to: p.email, product_id: i.product_id, claims: i.claims, payload: { subject: i.subject, body: render(i.body, quotes) }, draft: i.body, quotes, redraft_of: again, ...more };
 }
+
+/** The owner reads prices, not placeholders. One we do not know stays as it is. */
+function readable(ctx: RunContext, words: string): string {
+  const p = ctx.subject ? ctx.engine.crm.prospect(ctx.event.session_id, ctx.subject) : undefined;
+  return p ? render(words, ctx.engine.prices.list(ctx.event.session_id, p.id, ctx.now, p.product_id ?? undefined)) : words;
+}
+
+/** People who have not written to us hear about the product chosen for them. */
+const otherProduct = (p: Prospect, product: string | undefined): string | null =>
+  p.product_id && product && product !== p.product_id ? `the product chosen for this person is ${p.product_id}, not ${product}` : null;
 
 /** Which template this person's next mail needs: the first one, or the n-th follow-up. */
 export function purposeOf(engine: Engine, sessionId: string, p: Prospect): string {
@@ -144,6 +157,8 @@ export const TOOLBOX: Record<string, Tool> = {
       const p = person(ctx);
       const t = usable(ctx, p).find((x) => x.id === i.template_id);
       if (!t) return refuse(`no template ${i.template_id} for this mail; use one from the context or propose one`);
+      const other = otherProduct(p, t.product_id);
+      if (other) return refuse(other);
       const mail = templateMail(ctx, p, t);
       return typeof mail === 'string' ? refuse(mail) : act(ctx, mail);
     },
@@ -159,8 +174,10 @@ export const TOOLBOX: Record<string, Tool> = {
     single: true,
     run: (ctx, i) => {
       const p = person(ctx);
+      const other = otherProduct(p, i.product_id);
+      if (other) return refuse(other);
       const works = (m: ActionInput | string): m is ActionInput => typeof m !== 'string' && ctx.engine.outbox.preview(ctx.event.session_id, m).tier !== 'never';
-      const have = usable(ctx, p).find((t) => works(templateMail(ctx, p, t)));
+      const have = usable(ctx, p).find((t) => t.product_id === i.product_id && works(templateMail(ctx, p, t)));
       if (have) return refuse(`use_template ${have.id}: it already covers this mail`);
       const s = ctx.event.session_id;
       const offer = JSON.stringify(ctx.engine.registry.current(s, 'products', ctx.now).map((x) => x.body));
@@ -271,13 +288,13 @@ export const TOOLBOX: Record<string, Tool> = {
     description: 'Ask the owner a question you cannot answer from the context.',
     input: z.object({ question: text(600) }),
     single: true,
-    run: (ctx, i) => act(ctx, { kind: 'ask_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: i }),
+    run: (ctx, i) => act(ctx, { kind: 'ask_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: { question: readable(ctx, i.question) } }),
   }),
   notify_owner: def({
     description: 'Tell the owner something they should know.',
     input: z.object({ note: text(600) }),
     single: true,
-    run: (ctx, i) => act(ctx, { kind: 'notify_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: i }),
+    run: (ctx, i) => act(ctx, { kind: 'notify_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: { note: readable(ctx, i.note) } }),
   }),
   schedule_follow_up: def({
     description: 'Write to this prospect later instead of now.',

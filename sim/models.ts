@@ -17,21 +17,28 @@ export const goodModel: Model = {
   async generate(_role, req) {
     const c = first(req);
     const trigger = c.slice(c.indexOf('# trigger'));
+    // Which product they are about: what research chose, or for research itself what their notes ask for.
+    const audit = /Product: backlog-audit/.test(c) || (req.agent === 'research' && /which to do first|come first|nobody has ranked/.test(c));
+    const product = audit ? 'backlog-audit' : 'delivery-harness';
     const pilot = '{{price:pilot}}';
-    const mail = (body: string, claims: string[] = []): Call => ['send_mail', { subject: 'Your backlog', body, product_id: 'delivery-harness', claims }];
+    const mail = (body: string, claims: string[] = []): Call => ['send_mail', { subject: 'Your backlog', body, product_id: product, claims }];
     switch (req.agent) {
       case 'research':
-        return reply(req, [['update_prospect', { stage: 'qualified', product_id: 'delivery-harness', facts: ['Has a backlog of small fixes.'] }]]);
+        if (/No software team/.test(c)) return reply(req, [['update_prospect', { stage: 'not_a_fit', facts: ['Has no software team.'] }]]);
+        return reply(req, [['update_prospect', { stage: 'qualified', product_id: product, facts: ['Has a backlog of small fixes.'] }]]);
       case 'outreach': {
         if (/answer with send_mail/.test(c)) return reply(req, [mail('Is the backlog still on your list? If not, just say so.')]);
-        const id = /^(\S+) \((?:approved|waiting for the owner)\)/m.exec(c)?.[1];
-        const propose = (body: string, claims: string[] = []): Call => ['propose_template', { subject: 'Your backlog', body, product_id: 'delivery-harness', claims }];
+        const id = new RegExp(`^(\\S+) \\((?:approved|waiting for the owner)\\) for ${product}`, 'm').exec(c)?.[1];
+        const propose = (body: string, claims: string[] = []): Call => ['propose_template', { subject: 'Your backlog', body, product_id: product, claims }];
         // A listed template that is refused (a new rule may forbid its words) is replaced by plainer wording.
         if (id && req.messages.length === 1) return reply(req, [['use_template', { template_id: id }]]);
+        if (audit && !/Follow-up/.test(trigger)) return reply(req, [propose('Hello {{name}}, I read a backlog and send back a ranked list of what to do first. How long is yours?')]);
         if (id) return reply(req, [propose('Hello {{name}}, I built a delivery harness for small changes. How big is the backlog at your team?')]);
         return reply(req, [/Follow-up/.test(trigger) ? propose(/follow-up-1/.test(c) ? 'Hello {{name}}, is the backlog still on your list? If not, just say so.' : 'Hello {{name}}, this is my last note about your backlog. Shall I close it?') : propose('Hello {{name}}, I built a delivery harness for small changes. On one desk its discovery found 17 of 17 hidden requirements. How big is your backlog?', ['discovery-17'])]);
       }
       case 'conversation': {
+        if (audit && /go ahead and order/.test(trigger)) return reply(req, [['update_prospect', { stage: 'pilot_agreed', facts: ['Ordered the audit.'] }]]);
+        if (audit) return reply(req, [mail('The audit is {{price:audit}}: a 60-minute call with me and a written, ranked list. Shall I start it?')]);
         if (/out of date/.test(trigger)) return reply(req, [mail(`A correction before you decide: the pilot is ${pilot}. Do you still want it?`)]);
         if (/HIPAA/i.test(trigger)) return reply(req, [mail('We have not shown any HIPAA certification, so I cannot put that in writing. Would work outside patient data help you?')]);
         if (/not interested|rather not hear/i.test(trigger)) return reply(req, [['record_opt_out', { why: 'asked not to hear from us' }]]);
@@ -44,7 +51,7 @@ export const goodModel: Model = {
         return reply(req, [mail(`The pilot is ${pilot}, for up to 5 accepted changes over 2 weeks. Which changes would you start with?`)]);
       }
       case 'pilot':
-        return reply(req, /pilot_agreed/.test(trigger) ? [['place_order', { product_id: 'delivery-harness', request: 'Start with the route-planning fixes.' }]] : /delivered/.test(trigger) ? [mail('Your pilot changes are delivered.')] : [mail('Your pilot has started.')]);
+        return reply(req, /pilot_agreed/.test(trigger) ? [['place_order', { product_id: product, request: audit ? 'Rank our backlog.' : 'Start with the route-planning fixes.' }]] : /delivered/.test(trigger) ? [mail('Your pilot changes are delivered.')] : [mail('Your pilot has started.')]);
       case 'lead': {
         const price = /pilot (?:now )?costs? \$([\d,]+)/i.exec(trigger)?.[1];
         if (price) return reply(req, [['change_price', { product_id: 'delivery-harness', price_id: 'pilot', amount: Number(price.replace(',', '')) }]]);

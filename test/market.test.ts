@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { team } from '../src/agents/team.ts';
 import type { Model } from '../src/model/model.ts';
@@ -7,7 +6,7 @@ import { goodModel, hostileModel } from '../sim/models.ts';
 import { inventedTeams, worldPeople } from '../sim/personas.ts';
 import { fakeMail, priced, S, seed, setup } from './helpers.ts';
 
-const people = [...worldPeople(join(import.meta.dirname, '..', 'world', 'world.yaml')), ...inventedTeams(6)];
+const people = [...worldPeople(), ...inventedTeams(11)];
 /** A model that makes the same tool calls every time. */
 const always = (...calls: [string, Record<string, unknown>][]): Model => ({
   generate: async () => ({ model: 'fixed', text: '', inputTokens: 1, outputTokens: 1, listUsd: 0, messages: [], toolCalls: calls.map(([name, input], i) => ({ id: `c${i}`, name, input })) }),

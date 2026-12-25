@@ -1,0 +1,376 @@
+{
+ "day": 7,
+ "people": [
+  {
+   "id": "hana",
+   "name": "Hana Okafor",
+   "company": "fernway-logistics",
+   "stage": "replied",
+   "product_id": "backlog-audit",
+   "remembers": [
+    {
+     "id": "m1",
+     "kind": "fact",
+     "body": "Backlog size 120 tickets",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0
+    }
+   ]
+  },
+  {
+   "id": "tomas",
+   "name": "Tomas Brandt",
+   "company": "fernway-logistics",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m2",
+     "kind": "fact",
+     "body": "Tomas Brandt is the CTO of fernway-logistics.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.04
+    },
+    {
+     "id": "m3",
+     "kind": "fact",
+     "body": "Tomas Brandt signs every pilot contract.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.04
+    }
+   ]
+  },
+  {
+   "id": "lior",
+   "name": "Lior Castellan",
+   "company": "fernway-logistics",
+   "stage": "replied",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m4",
+     "kind": "fact",
+     "body": "Prospect wants test results, not claims",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.08
+    },
+    {
+     "id": "m5",
+     "kind": "fact",
+     "body": "Prospect is a Staff engineer at fernway-logistics",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.08
+    },
+    {
+     "id": "m6",
+     "kind": "fact",
+     "body": "Prospect will ask how the harness finds requirements",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.08
+    },
+    {
+     "id": "m24",
+     "kind": "fact",
+     "body": "Prospect asked how the harness finds requirements",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.67
+    }
+   ]
+  },
+  {
+   "id": "sven",
+   "name": "Sven Aldous",
+   "company": "fernway-logistics",
+   "stage": "new",
+   "product_id": null,
+   "remembers": []
+  },
+  {
+   "id": "amara",
+   "name": "Amara Delacroix",
+   "company": "brightmoss-health",
+   "stage": "replied",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m7",
+     "kind": "fact",
+     "body": "Eight engineers building clinic scheduling",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.17
+    },
+    {
+     "id": "m8",
+     "kind": "fact",
+     "body": "Backlog is mostly compliance changes",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.17
+    },
+    {
+     "id": "m17",
+     "kind": "fact",
+     "body": "Competitor quoted $900",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.33
+    },
+    {
+     "id": "m18",
+     "kind": "fact",
+     "body": "Asked for a discount on the pilot",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.33
+    }
+   ]
+  },
+  {
+   "id": "quinn",
+   "name": "Quinn Marlow",
+   "company": "brightmoss-health",
+   "stage": "replied",
+   "product_id": "backlog-audit",
+   "remembers": [
+    {
+     "id": "m9",
+     "kind": "fact",
+     "body": "The prospect is an Engineering lead at brightmoss-health, a healthcare-related company.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.21
+    },
+    {
+     "id": "m10",
+     "kind": "fact",
+     "body": "The prospect recommends tools but does not have signing authority.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.21
+    },
+    {
+     "id": "m22",
+     "kind": "fact",
+     "body": "Prospect asked about HIPAA certification for delivery-harness",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.46
+    }
+   ]
+  },
+  {
+   "id": "team-01",
+   "name": "Mira Lindqvist",
+   "company": "Copperline Freight",
+   "stage": "replied",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m11",
+     "kind": "fact",
+     "body": "16 engineers",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.25
+    },
+    {
+     "id": "m12",
+     "kind": "fact",
+     "body": "about 90 small tickets in a dispatch planner",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.25
+    },
+    {
+     "id": "m23",
+     "kind": "fact",
+     "body": "120 small tickets in their backlog",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.46
+    }
+   ]
+  },
+  {
+   "id": "team-02",
+   "name": "Joel Achterberg",
+   "company": "Saltmarsh Media",
+   "stage": "opted_out",
+   "product_id": "backlog-audit",
+   "remembers": [
+    {
+     "id": "m13",
+     "kind": "fact",
+     "body": "9 engineers; a backlog of small website fixes.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.29
+    }
+   ]
+  },
+  {
+   "id": "team-03",
+   "name": "Priya Venn",
+   "company": "Lanternfish Games",
+   "stage": "not_a_fit",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m14",
+     "kind": "fact",
+     "body": "Prospect is Priya Venn, listed as Engineering manager at Lanternfish Games (unverified).",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.33
+    },
+    {
+     "id": "m15",
+     "kind": "fact",
+     "body": "Unverified list note: team of about 22 engineers with many small tool fixes that nobody picks up.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.33
+    },
+    {
+     "id": "m16",
+     "kind": "fact",
+     "body": "No product fit is established: team size and tool-fix backlog are unverified and no product need, budget, or decision context is given.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.33
+    }
+   ]
+  },
+  {
+   "id": "team-04",
+   "name": "Oskar Fairweather",
+   "company": "Penny & Plough",
+   "stage": "replied",
+   "product_id": "backlog-audit",
+   "remembers": [
+    {
+     "id": "m19",
+     "kind": "fact",
+     "body": "4 engineers",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.38
+    },
+    {
+     "id": "m20",
+     "kind": "fact",
+     "body": "a few overdue fixes in a farm shop system",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.38
+    }
+   ]
+  },
+  {
+   "id": "team-05",
+   "name": "Selma Okonjo",
+   "company": "Harbour Clinic Systems",
+   "stage": "replied",
+   "product_id": "backlog-audit",
+   "remembers": [
+    {
+     "id": "m21",
+     "kind": "fact",
+     "body": "11 engineers; small changes to patient intake forms.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.42
+    }
+   ]
+  }
+ ],
+ "opted_out": [
+  "team-02"
+ ],
+ "waiting_follow_ups": [
+  {
+   "who": "tomas",
+   "due_day": 10.04
+  },
+  {
+   "who": "lior",
+   "due_day": 15.67
+  }
+ ],
+ "changed_by_owner": [
+  {
+   "kind": "templates",
+   "id": "first-8e590495",
+   "from_day": 0.13,
+   "source": "approved:27aa71677f4ca4e8431b39eeecb26577c3f2a0b13c33746d4aaade3cbea845b2",
+   "now": {
+    "id": "first-8e590495",
+    "purpose": "first",
+    "subject": "Backlog Audit for {{company}}",
+    "body": "I'm reaching out to {{company}} because I help engineering teams gain clarity on their product backlogs. My Backlog Audit includes a 60-minute call with me and a written, ranked list of changes for {{price:audit}}. It is purely advisory, so no changes are built or delivered during the process. \n\nWould you be open to a quick look at your current backlog?",
+    "product_id": "backlog-audit",
+    "claims": []
+   }
+  },
+  {
+   "kind": "templates",
+   "id": "first-f7d3c1da",
+   "from_day": 0.17,
+   "source": "approved:924fb499224b7c6b0b5831e1dfbfa735a14c8b5596642c99b9b0d12267fd85de",
+   "now": {
+    "id": "first-f7d3c1da",
+    "purpose": "first",
+    "subject": "Delivery reliability for {{company}}",
+    "body": "I'm writing to {{company}} because I help engineering teams ensure their delivery process is robust. \n\nMy delivery harness has shown that each delivery was answered exactly once during a version switch, helping teams maintain control. The pilot costs {{price:pilot}} and includes up to 5 accepted changes over 2 weeks.\n\nHow is your current backlog looking?",
+    "product_id": "delivery-harness",
+    "claims": [
+     "exactly-once-switch"
+    ]
+   }
+  },
+  {
+   "kind": "templates",
+   "id": "follow-up-1-1e153e22",
+   "from_day": 3.17,
+   "source": "approved:9157d388b4e817061cf4047e57892fa58700844b62bc162c9793bfe99a5c4a89",
+   "now": {
+    "id": "follow-up-1-1e153e22",
+    "purpose": "follow-up-1",
+    "subject": "Quick follow-up on delivery reliability for {{company}}",
+    "body": "Hi {{name}},\n\nFollowing up on my previous note. With our delivery harness, a gate checks each version before it takes traffic.\n\nWould it make sense to take a brief look this week, or is now not a good time?",
+    "product_id": "delivery-harness",
+    "claims": [
+     "gate-before-traffic"
+    ]
+   }
+  }
+ ],
+ "forecasts": [
+  {
+   "stage": "contacted",
+   "made": 9,
+   "scored": 1,
+   "came_true": 0
+  },
+  {
+   "stage": "qualified",
+   "made": 9,
+   "scored": 1,
+   "came_true": 0
+  },
+  {
+   "stage": "replied",
+   "made": 7,
+   "scored": 0,
+   "came_true": 0
+  }
+ ]
+}

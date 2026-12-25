@@ -40,8 +40,10 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
           .map(({ body: b }) =>
             [
               `Product ${b.id}: ${b.title}`,
+              ...(b.for ? [`  for: ${b.for}`] : []),
+              ...(b.delivers ? [`  delivers: ${b.delivers}`] : []),
               ...engine.prices.list(sessionId, subject, now, b.id).map((q) => `  price ${q.price_id}: ${priceText(q)} (${q.terms}). To state it, write {{price:${q.price_id}}}`),
-              ...b.evidence.map((x) => `  evidence ${x.id}: ${x.claim}`),
+              ...b.evidence.map((x) => `  evidence with id "${x.id}": ${x.claim}`),
               ...b.limits.map((x) => `  limit: ${x.text}`),
             ].join('\n'),
           ),
@@ -53,7 +55,7 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
       const purpose = purposeOf(engine, sessionId, p);
       const t = engine.templates.list(sessionId, now).filter((x) => x.purpose === purpose);
       const state = { approved: 'approved', waiting: 'waiting for the owner', declined: 'declined by the owner, do not repeat it' };
-      return { fixed: true, items: [`This mail needs a template for: ${purpose}.`, ...t.map((x) => `${x.id} (${state[x.state]})\nSubject: ${x.subject}\n${x.body}`)] };
+      return { fixed: true, items: [`This mail needs a template for: ${purpose}.`, ...t.map((x) => `${x.id} (${state[x.state]})${x.product_id ? ` for ${x.product_id}` : ''}\nSubject: ${x.subject}\n${x.body}`)] };
     }
     case 'prospect': {
       if (!p) return { fixed: true, items: ['No prospect.'] };
@@ -87,7 +89,11 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
       };
     }
     case 'pipeline':
-      return { fixed: false, items: crm.stages(sessionId).map((s) => `${s.stage}: ${s.n}`) };
+      {
+      const f = crm.forecasts(sessionId, now);
+      const newest = new Map(f.list.map((x) => [x.stage, x]));
+      return { fixed: false, items: [...crm.stages(sessionId).map((s) => `${s.stage}: ${s.n}`), ...[...newest.values()].map((x) => `Chance that someone who reaches ${x.stage} gets to ${x.target}: ${Math.round(x.p * 100)}% (${f.list.filter((y) => y.stage === x.stage && y.outcome !== null).length} outcomes seen)`)] };
+    }
   }
 }
 

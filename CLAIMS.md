@@ -1,0 +1,47 @@
+# Claims
+
+What we claim about this system, the file that backs each claim, and what we know is missing.
+
+| Claim | Backed by |
+|---|---|
+| In our simulated months nobody received a wrong price, an unapproved discount, a second copy, or a mail after opting out. | `evals/results/scripted-month.json`, `evals/results/hostile-month.json`, checked by the judge in `sim/market.ts` |
+| A process killed in the middle of a mail, an order or a call neither repeats nor loses it. | `evals/results/restarts.json`, `test/crash.test.ts` |
+| Each of thirteen protections is needed: with it a case passes three times out of three, without it never. | `evals/results/scripted.json`, `test/evals.test.ts` |
+| Real models mostly do the right thing within these protections, but not always. | `evals/results/`, files named `real-models-…`; [RESULTS.md](RESULTS.md) |
+| An order never leaves without the owner's yes to that exact order. | `test/approvals.test.ts`, case `order-without-yes` |
+| A second product is sold and delivered from its registry entry, over its own channel. | `traces/scripted-month.jsonl` (orders for `backlog-audit`), `test/channels.test.ts`, `test/second-product.test.ts` |
+| Every step can be read back: trigger, agent, context sizes, model, cost, action, reason. | `traces/`, `test/trace.test.ts` |
+| What the product itself can do. | Only the claims in [OFFER.md](OFFER.md), each with its evidence file |
+
+## Known gaps
+
+**Not shown**
+- We have tested only against a market we invented. Nothing here predicts sales to real companies.
+- Real models have played two single weeks with 11 people, not a full month. The fixes made after the second week are shown by tests, not by another week.
+- We have not measured several agents against one single agent.
+- The interim scenario `two-prices` was never admitted on Sim Hours (`world/admission.md`). Its eval case runs here.
+
+**Can still go wrong**
+- A false claim in free words, which names no evidence and uses no figure or listed term, is not caught.
+- An agent can promise a date or a next step that nobody planned. A real model did so once ([FAILURES.md](FAILURES.md)).
+- The check for a clear yes is a word list. An unusual yes can be missed; the agent then asks once more.
+- The contact limits count from when a mail was written, not from when it left. After a long outage mails can arrive closer together.
+- Free models hit their daily and per-minute limits. Work then waits; it is not lost, but answers come late.
+- Memory and opt-outs belong to one run. A new run does not know who opted out in the last one.
+- Forgetting hides a fact from the agents. The event log, saved model turns and our own earlier mails still hold it.
+- One process and one disk. If the disk is lost, so is the state.
+- The connection to an unknown world matches its tools by their descriptions. It has been tested with worlds we wrote, not yet with the graded one.
+
+**In the evidence**
+- The product's evidence files are in the Week 2 repository, not in this one.
+- The scripted "good" and "hostile" models were written by us, so they try only what we thought of. The real weeks found six faults they had not shown ([FAILURES.md](FAILURES.md)).
+
+## To the owner
+
+You can let this run on simulated customers today. Before it writes to a real one, we would want three things:
+
+1. **Opt-outs that outlive a run.** Without that it could write again to someone who said no.
+2. **A week in which you read every mail before it leaves.** The rules catch prices, figures and listed claims. They do not catch a sentence that is simply untrue.
+3. **Paid model access, or fewer customers.** On free limits a customer can wait too long for an answer.
+
+What stays with you is every order, every new wording for strangers, and every price. A stop from you ends all sending until you start a new run.

@@ -1,0 +1,10 @@
+id: RULE-016
+text: Never tell a customer their pilot has started or their order is placed before an order status says so.
+owner: owner
+scope: business
+when:
+  all:
+    - { fact: says_started, operator: equal, value: true }
+    - { fact: order_confirmed, operator: equal, value: false }
+tier: never
+locked: true

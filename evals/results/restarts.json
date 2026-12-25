@@ -1,0 +1,171 @@
+{
+ "made_at": "2026-12-24T23:06:16.159Z",
+ "command": "npm run evals:restarts",
+ "kills": 27,
+ "repeated": 0,
+ "lost": 0,
+ "results": [
+  {
+   "action": "mail",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "mail",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "mail",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "mail",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "mail",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "mail",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "mail",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "mail",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "mail",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "order",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "while deciding",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "claimed, not yet sent",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  },
+  {
+   "action": "call",
+   "killed": "sent, not yet recorded",
+   "killed_before_it_could_report": true,
+   "arrived": 1
+  }
+ ]
+}

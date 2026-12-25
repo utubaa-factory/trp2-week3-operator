@@ -1,4 +1,4 @@
-import type { Agreement } from '../registry/schemas.ts';
+import type { Agreement, Statement } from '../registry/schemas.ts';
 import { plain } from './text.ts';
 
 const escape = (w: string): string => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -18,6 +18,10 @@ function sentences(text: string): string[] {
 }
 const question = (s: string): boolean => /\?\W*$/.test(s);
 const names = (s: string, a: Agreement): boolean => has(s, a.verbs) && has(s, a.things);
+
+/** Does this mail state one of these things as a fact? A question, a denial or a condition does not. */
+export const states = (text: string, words: Statement | undefined): boolean =>
+  words !== undefined && sentences(text).some((s) => has(s, words.says) && !question(s) && !has(s, words.unless) && !/n't(?![\p{L}\d])/u.test(s));
 
 /**
  * Do these words clearly say to start? A question, a condition or a maybe does not. A short yes counts only as the answer to

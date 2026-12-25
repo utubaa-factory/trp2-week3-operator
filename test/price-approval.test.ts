@@ -147,7 +147,7 @@ describe('the database', () => {
       const db = openDb(path);
       expect(db.prepare('SELECT idem_key, state FROM outbox').all()).toEqual([{ idem_key: 'k', state: 'done' }]);
       expect(db.prepare('SELECT COUNT(*) n FROM approval').get()).toEqual({ n: 0 });
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 8 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
       db.close();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

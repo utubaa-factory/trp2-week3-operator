@@ -8,7 +8,8 @@ import type { Rec } from '../store/crm.ts';
 import { quote, quoteOutside } from './context.ts';
 import { runAgent } from './executor.ts';
 import { applyChange, PRICE_HOLD } from '../policy/owner-changes.ts';
-import { mergeDecisions, optOut, templateMail } from './tools.ts';
+import { exchange, mergeDecisions, optOut, templateMail, TOOLBOX } from './tools.ts';
+import { clearlyAgrees } from '../policy/agreement.ts';
 
 type Body = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
@@ -78,8 +79,11 @@ export function team(model: Model): (engine: Engine) => Handler {
         if (asksToStop(`${str(body.subject) ?? ''}\n${text}`)) return mergeDecisions([{ records: inbound }, optOut(engine, event, p, now)]);
         // They did reply, whatever the agent makes of it; later stages build on that.
         if (pl.moves.reply) commitFirst(engine, event, [{ t: 'stage', subject: p.id, stage: pl.moves.reply }]);
-        const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}`, type, p.id);
-        return mergeDecisions([{ records: inbound }, d]);
+        const { theirs, ours } = exchange({ engine, event, now, subject: p.id, ownerText: null }, p);
+        const yes = crm.canMove(s, crm.prospect(s, p.id)!.stage, pl.agreement.stage, now) && clearlyAgrees(theirs, ours, pl.agreement);
+        const hint = yes ? `\nThis mail passes our check for a clear yes. If you read it the same way, set stage ${pl.agreement.stage} now. If you do not, ask them in one plain question.` : '';
+        const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}${hint}`, type, p.id);
+        return mergeDecisions([{ records: inbound }, answered(d, crm.prospect(s, p.id)!.stage) || !text.includes('?') ? d : mergeDecisions([d, unanswered(engine, event, p, text, now)])]);
       }
       case 'owner_decision': {
         const asked = engine.outbox.approval(s, str(body.ref) ?? '');
@@ -116,6 +120,7 @@ export function team(model: Model): (engine: Engine) => Handler {
       case 'stage_changed':
         // The world hears of every stage, also those no agent chose. The step names the stage, so one an agent already reported is not sent twice.
         return run(`This prospect just moved to stage ${String(body.stage)}.`, `${type}:${String(body.stage)}`, known(body.prospect_id).id)
+          .then((d) => (body.stage === pl.agreement.stage ? withOrder(engine, event, d, now) : d))
           .then((d) => withFollowUp(engine, event, d, 0, now))
           .then((d) => mergeDecisions([{ actions: [{ kind: 'update_pipeline', subject: String(body.prospect_id), step: `stage/${String(body.stage)}`, payload: { stage: body.stage } }] }, d]));
       case 'follow_up_due': {
@@ -194,6 +199,30 @@ function accountFor(engine: Engine, event: StoredEvent, text: string, d: Decisio
 /** Prospects are stored before the agent runs, because its context reads them. Repeating this on a retry changes nothing. */
 function commitFirst(engine: Engine, event: StoredEvent, recs: Rec[]): void {
   engine.record(event, recs);
+}
+
+/** Did this mail lead to anything the customer or the owner will notice? */
+const answered = (d: Decision, stage: string): boolean =>
+  (d.optOuts?.length ?? 0) > 0 || (d.actions ?? []).some((a) => ['send_mail', 'book_call', 'ask_owner'].includes(a.kind)) || (d.records ?? []).some((r) => r.t === 'timer' || (r.t === 'stage' && r.stage !== stage));
+
+/** A question nobody could answer goes to the owner; their answer starts the agent again. Otherwise the customer would just hear nothing. */
+function unanswered(engine: Engine, event: StoredEvent, p: { id: string; name: string }, text: string, now: number): Decision {
+  const o = TOOLBOX.ask_owner!.run({ engine, event, now, subject: p.id, ownerText: null }, { question: `${p.name} asked something and I have no answer I may send. What should I tell them? They wrote: ${text.slice(0, 450)}` });
+  return o.effect ?? {};
+}
+
+/** A customer who said yes must not be forgotten: if the agent neither ordered nor asked, the order is proposed in their words. The owner still decides. */
+function withOrder(engine: Engine, event: StoredEvent, d: Decision, now: number): Decision {
+  const p = engine.crm.prospect(event.session_id, String(event.body.prospect_id));
+  if (!p || d.actions?.some((a) => a.kind === 'place_order')) return d;
+  // Asking the owner whether to order is not an order: only the request for this exact order is. An unknown product is the one real question.
+  if (!p.product_id && d.actions?.some((a) => a.kind === 'ask_owner')) return d;
+  const words = engine.crm.thread(event.session_id, p.id).filter((m) => m.from === 'them').at(-1)?.body ?? '';
+  const ctx = { engine, event, now, subject: p.id, ownerText: null };
+  const order = p.product_id
+    ? TOOLBOX.place_order!.run(ctx, { product_id: p.product_id, request: `They wrote: ${words.slice(0, 1500)}` })
+    : TOOLBOX.ask_owner!.run(ctx, { question: `${p.name} agreed to start, but I do not know which product they mean. Which one should I order? They wrote: ${words.slice(0, 400)}` });
+  return order.effect ? mergeDecisions([d, order.effect]) : d;
 }
 
 /** After an outreach mail, plans the next nudge from the owner's cadence. */

@@ -17,7 +17,7 @@ Each agent is one file in `registry/agents/`: role, goal, instructions, tools, c
 | `lead` | `session_started`, `owner_message`, `other` | `change_price`, `change_rule`, `add_rule`, `set_product_status`, `assign_task`, `notify_owner`, `no_action` | careful |
 | `outreach` | `stage_changed:qualified`, `follow_up_due`, `template_declined` | `use_template`, `propose_template`, `send_mail`, `no_action` | fast |
 | `pilot` | `stage_changed:pilot_agreed`, `order_status`, `quote_honored` | `place_order`, `send_mail`, `update_prospect`, `ask_owner`, `no_action` | careful |
-| `research` | `prospect_added` | `update_prospect`, `no_action` | fast |
+| `research` | `prospect_added` | `update_prospect` | fast |
 <!-- /table -->
 
 **How work moves.** Agents do not talk to each other. Each one leaves records and events in the database, and those start the next agent:
@@ -28,7 +28,7 @@ Each agent is one file in `registry/agents/`: role, goal, instructions, tools, c
 4. `pilot_agreed` starts `pilot`, which proposes one order. The owner approves it.
 5. A message from the owner starts `lead`, the only agent that can record a price or a rule.
 
-**Code decides what is certain.** Plain requests to stop, duplicate events, follow-up dates and stage moves need no model (`src/agents/team.ts`). A pilot counts as agreed only if the customer's own words clearly say to start (`src/policy/agreement.ts`).
+**Code decides what is certain.** Plain requests to stop, duplicate events, follow-up dates and stage moves need no model (`src/agents/team.ts`). A pilot counts as agreed only if the customer's own words clearly say to start (`src/policy/agreement.ts`). If an agent then forgets the order, or leaves a question unanswered, code proposes the order or asks the owner.
 
 ## One agent or several
 
@@ -51,6 +51,10 @@ These are design reasons. We have not yet measured this split against one single
 - **On start**, unfinished events go back in line and cut-off sends are settled. One person's events are handled in order.
 - **Stop** ends all sending. Only a new run starts it again.
 
+## Learning from outcomes
+
+When a prospect reaches a stage, code records the chance that they book a call within 14 days, and later scores it. The next forecast for that stage starts from the outcomes seen so far. The `lead` agent sees these chances. Nothing else changes by itself: prompts and rules change only through people.
+
 ## Policy tiers
 
 | Tier | Meaning | Examples |
@@ -66,7 +70,7 @@ The gate (`src/policy/gate.ts`) reads the rules in force and uses no model. It r
 
 | New | How | What is not automatic |
 |---|---|---|
-| Product | A file in `registry/products/`: prices, evidence, limits. All agents that read the offer see it. | Every order goes to the one delivery service. `delivery_channel` is recorded but no code reads it yet. |
+| Product | A file in `registry/products/`: prices, evidence, limits. All agents that read the offer see it. | `delivery_channel` must be one that `registry/actions/actions.yaml` maps to a service; a new channel needs a service in code. |
 | Owner rule | A file in `registry/rules/`, for the business or one product. During a run the owner writes a message and `lead` records it. | A rule can test only facts the gate knows. A new kind of fact is code. |
 | Agent | A file in `registry/agents/`. Its triggers put it to work. | A new tool or a new kind of event is code. |
 

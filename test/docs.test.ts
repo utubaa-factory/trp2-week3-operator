@@ -11,7 +11,7 @@ const docs = Object.entries(documents(seed));
 describe('the documents', () => {
   it.each(docs)('%s says what the registries say (npm run docs)', (f, text) => expect(read(f)).toBe(text));
   it.each(docs)('%s names only files that exist', (_f, text) => {
-    const paths = [...text.matchAll(/`((?:src|test|sim|scripts|registry|evals|docs|deploy|world)\/[\w./-]*)`/g)].map((m) => m[1]!);
+    const paths = [...text.matchAll(/`((?:src|test|sim|scripts|registry|evals|docs|deploy|world|market|memory|traces)\/[\w./-]*)`/g)].map((m) => m[1]!);
     expect(paths.filter((p) => !existsSync(join(root, p)))).toEqual([]);
   });
   it.each(docs)('%s names only scripts that exist', (_f, text) => {

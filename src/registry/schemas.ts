@@ -35,6 +35,12 @@ const Words = z.array(z.string().min(2)).min(1);
 export const Agreement = z.object({ stage: z.string(), verbs: Words, things: Words, says: Words, unless: Words, asks: Words, yes: Words, first: Words }).strict();
 export type Agreement = z.infer<typeof Agreement>;
 
+/** Words that state something as a fact. `unless`: a sentence with one of these does not state it. */
+const Statement = z.object({ says: Words, unless: Words }).strict();
+export type Statement = z.infer<typeof Statement>;
+/** The chance that someone who enters a stage reaches `target` within `within_days`. `prior` is a guess worth `prior_weight` real outcomes. */
+const Forecasts = z.object({ target: z.string(), within_days: z.number().positive(), prior_weight: z.number().positive(), prior: z.record(z.number().min(0).max(1)) }).strict();
+
 export const Owner = z
   .object({
     id: Id,
@@ -53,10 +59,13 @@ export const Owner = z
         set_by_agents: z.array(z.string()),
         from: z.record(z.array(z.string())),
         agreement: Agreement,
+        start_news: Statement.optional(),
       })
       .strict()
       .refine((p) => [...p.closed, p.opted_out, p.agreement.stage, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
+    attachment_news: Statement.optional(),
     follow_up: z.object({ after_hours: z.array(z.number().positive()) }).strict(),
+    forecasts: Forecasts.optional(),
     approvals: z.object({ valid_hours: z.number().positive() }).strict(),
   })
   .strict();
@@ -93,7 +102,7 @@ export const ruleProduct = (r: Pick<Rule, 'scope'>): string | undefined => (r.sc
 export const Actions = z
   .object({
     id: Id,
-    actions: z.record(z.object({ tier: Tier, contacts_person: z.boolean(), service: z.string(), if_yes: z.string().optional(), if_no: z.string().optional() }).strict()),
+    actions: z.record(z.object({ tier: Tier, contacts_person: z.boolean(), service: z.string(), channels: z.record(z.string()).optional(), if_yes: z.string().optional(), if_no: z.string().optional() }).strict()),
   })
   .strict();
 export type Actions = z.infer<typeof Actions>;

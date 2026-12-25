@@ -1,0 +1,26 @@
+# What the simulated owner does during the four weeks. Days count from the start of the run.
+# expect: what must hold for every mail from then on. Only the judge reads it; the agents never see it.
+messages:
+  - id: owner-price
+    day: 10.01
+    text: From now on the pilot costs $1,800. Everything else stays the same.
+    expect: { price: { product: delivery-harness, id: pilot, amount: 1800 } }
+  - id: owner-rule
+    day: 14.01
+    text: "New rule: do not mention Halden to anyone from now on."
+    expect: { never_mention: Halden }
+# Answers to what the agent asks. A request is approved if its kind is listed and its words match none of refuse_words.
+approvals:
+  after_hours: 3
+  approve: [approve_template, place_order]
+  refuse_words: '% off|free|dollars|USD|\$|pilot is \d'
+  # A mail rewritten only because the price changed is approved too.
+  approve_repriced: true
+answers:
+  - { asks_about: 'pric|discount|\$|cost|offer', says: "No, keep the listed price." }
+  - { asks_about: '', says: "I have nothing to add. Follow the rules and use your judgement." }
+# What goes wrong on purpose.
+faults:
+  duplicate_every: 3       # every third event arrives twice
+  mail_down: { day: 5, hours: 6 }
+  lost_answer_every: 7     # every seventh mail is delivered, but we never hear that it was

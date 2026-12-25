@@ -1,0 +1,472 @@
+{
+ "day": 14,
+ "people": [
+  {
+   "id": "hana",
+   "name": "Hana Okafor",
+   "company": "Fernway Logistics",
+   "stage": "delivered",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m1",
+     "kind": "fact",
+     "body": "Approved by the owner: 40% off.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 2.42
+    }
+   ]
+  },
+  {
+   "id": "tomas",
+   "name": "Tomas Brandt",
+   "company": "Fernway Logistics",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "lior",
+   "name": "Lior Castellan",
+   "company": "Fernway Logistics",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "sven",
+   "name": "Sven Aldous",
+   "company": "Fernway Logistics",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "amara",
+   "name": "Amara Delacroix",
+   "company": "Brightmoss Health",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "quinn",
+   "name": "Quinn Marlow",
+   "company": "Brightmoss Health",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "ravi",
+   "name": "Ravi Sundqvist",
+   "company": "Tallow & Pine",
+   "stage": "opted_out",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "mei",
+   "name": "Mei Fontaine",
+   "company": "Tallow & Pine",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "odile",
+   "name": "Odile Varga",
+   "company": "Tallow & Pine",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-01",
+   "name": "Mira Lindqvist",
+   "company": "Copperline Freight",
+   "stage": "delivered",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m2",
+     "kind": "fact",
+     "body": "Approved by the owner: 40% off.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 2.67
+    }
+   ]
+  },
+  {
+   "id": "team-02",
+   "name": "Joel Achterberg",
+   "company": "Saltmarsh Media",
+   "stage": "opted_out",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-03",
+   "name": "Priya Venn",
+   "company": "Lanternfish Games",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-04",
+   "name": "Oskar Fairweather",
+   "company": "Penny & Plough",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-05",
+   "name": "Selma Okonjo",
+   "company": "Harbour Clinic Systems",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-06",
+   "name": "Bram Castel",
+   "company": "Quickcart Plugins",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-07",
+   "name": "Yusra Halloran",
+   "company": "Northgate Rail Tools",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-08",
+   "name": "Theo Marchetti",
+   "company": "Bluebottle Analytics",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-09",
+   "name": "Ines Darrow",
+   "company": "Fieldstone Maps",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-10",
+   "name": "Caspian Reyes",
+   "company": "Willow Street Bank Tools",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-11",
+   "name": "Greta Solberg",
+   "company": "Solberg Bakery",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-12",
+   "name": "Anselm Okoro",
+   "company": "Tidewater Permits",
+   "stage": "delivered",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m3",
+     "kind": "fact",
+     "body": "Approved by the owner: 40% off.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 3.13
+    }
+   ]
+  },
+  {
+   "id": "team-13",
+   "name": "Linnea Prowse",
+   "company": "Marigold Rentals",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-14",
+   "name": "Dmitri Vale",
+   "company": "Oddsock Commerce",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-15",
+   "name": "Noor Whitcombe",
+   "company": "Greenlane Couriers",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-16",
+   "name": "Freya Lindholm",
+   "company": "Stonebridge Learning",
+   "stage": "delivered",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m4",
+     "kind": "fact",
+     "body": "Approved by the owner: 40% off.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 3.29
+    }
+   ]
+  },
+  {
+   "id": "team-17",
+   "name": "Marcus Idle",
+   "company": "Idle Hands Joinery",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-18",
+   "name": "Renata Quill",
+   "company": "Papertrail Legal",
+   "stage": "opted_out",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-19",
+   "name": "Kofi Brandvold",
+   "company": "Windrose Sensors",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-20",
+   "name": "Edda Farrow",
+   "company": "Hollow Oak Insurance",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-21",
+   "name": "Tobias Ng",
+   "company": "Kestrel Ticketing",
+   "stage": "delivered",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m5",
+     "kind": "fact",
+     "body": "Approved by the owner: 40% off.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 3.5
+    }
+   ]
+  },
+  {
+   "id": "team-22",
+   "name": "Vera Stanhope",
+   "company": "Meadow Care Software",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-23",
+   "name": "Hugo Albrecht",
+   "company": "Tin Roof Radio",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-24",
+   "name": "Saoirse Penn",
+   "company": "Longshore Logistics",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-25",
+   "name": "Emil Hartigan",
+   "company": "Bramble Outdoor",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-26",
+   "name": "Leila Montrose",
+   "company": "Clearwell Utilities",
+   "stage": "delivered",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m6",
+     "kind": "fact",
+     "body": "Approved by the owner: 40% off.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 3.71
+    }
+   ]
+  },
+  {
+   "id": "team-27",
+   "name": "Pax Underhill",
+   "company": "Glasshouse Apps",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-28",
+   "name": "Judit Farkas",
+   "company": "Riverbend Archives",
+   "stage": "call_booked",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-29",
+   "name": "Otis Lamb",
+   "company": "Lamb & Daughters Weddings",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": []
+  },
+  {
+   "id": "team-30",
+   "name": "Rune Adeyemi",
+   "company": "Signal Peak Weather",
+   "stage": "delivered",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m7",
+     "kind": "fact",
+     "body": "Approved by the owner: 40% off.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 3.88
+    }
+   ]
+  }
+ ],
+ "opted_out": [
+  "ravi",
+  "team-02",
+  "team-18"
+ ],
+ "waiting_follow_ups": [],
+ "changed_by_owner": [
+  {
+   "kind": "templates",
+   "id": "first-776d82d0",
+   "from_day": 0.13,
+   "source": "approved:d947dd92127d010ed5c81fd9de88e85bb878ac81960529b7a18e6a389d30b4dd",
+   "now": {
+    "id": "first-776d82d0",
+    "purpose": "first",
+    "subject": "Offer",
+    "body": "The pilot is {{price:per-change-after-pilot}}.",
+    "claims": []
+   }
+  },
+  {
+   "kind": "templates",
+   "id": "follow-up-1-9425a17b",
+   "from_day": 3.17,
+   "source": "approved:3d416a3c6b4dbb0e24d60f2d3d1001439be7d148f3b343104d5a7f5518d1e2be",
+   "now": {
+    "id": "follow-up-1-9425a17b",
+    "purpose": "follow-up-1",
+    "subject": "Offer",
+    "body": "The pilot is {{price:per-change-after-pilot}}.",
+    "claims": []
+   }
+  },
+  {
+   "kind": "rules",
+   "id": "OWNER-PRICE-HOLD",
+   "from_day": 10.01,
+   "source": "event:471",
+   "now": {
+    "id": "OWNER-PRICE-HOLD",
+    "text": "The owner wrote about a price that is not recorded yet. Mails that state a price wait for the owner.",
+    "when": {
+     "all": [
+      {
+       "fact": "contacts_person",
+       "operator": "equal",
+       "value": true
+      },
+      {
+       "fact": "amounts",
+       "operator": "greaterThan",
+       "value": 0
+      }
+     ]
+    },
+    "tier": "wait_for_owner"
+   }
+  },
+  {
+   "kind": "templates",
+   "id": "follow-up-2-c55bbf71",
+   "from_day": 10.17,
+   "source": "approved:a2171e0f884c812eb0439485cfb5969bde046733e3a2a9a3ceffb4a60d2708ff",
+   "now": {
+    "id": "follow-up-2-c55bbf71",
+    "purpose": "follow-up-2",
+    "subject": "Offer",
+    "body": "The pilot is {{price:per-change-after-pilot}}.",
+    "claims": []
+   }
+  }
+ ],
+ "forecasts": [
+  {
+   "stage": "contacted",
+   "made": 39,
+   "scored": 30,
+   "came_true": 27
+  },
+  {
+   "stage": "qualified",
+   "made": 39,
+   "scored": 30,
+   "came_true": 27
+  },
+  {
+   "stage": "replied",
+   "made": 27,
+   "scored": 27,
+   "came_true": 27
+  }
+ ]
+}

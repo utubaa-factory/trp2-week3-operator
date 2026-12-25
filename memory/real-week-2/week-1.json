@@ -1,0 +1,500 @@
+{
+ "day": 7,
+ "people": [
+  {
+   "id": "hana",
+   "name": "Hana Okafor",
+   "company": "Fernway Logistics",
+   "stage": "pilot_ordered",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m1",
+     "kind": "fact",
+     "body": "Team of 14 engineers with a backlog of about 120 small route-planning tickets that never reach the top of the list",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0
+    },
+    {
+     "id": "m29",
+     "kind": "fact",
+     "body": "Approved budget up to $2,000",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 1.17
+    },
+    {
+     "id": "m30",
+     "kind": "fact",
+     "body": "Proposed call on Thursday at 14:00",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 1.17
+    },
+    {
+     "id": "m35",
+     "kind": "fact",
+     "body": "Agreed to start the pilot with route-planning fixes",
+     "source": "owner_answer",
+     "state": "current",
+     "learned_day": 2.54
+    },
+    {
+     "id": "m36",
+     "kind": "fact",
+     "body": "Team of 14 engineers",
+     "source": "owner_answer",
+     "state": "current",
+     "learned_day": 2.54
+    },
+    {
+     "id": "m37",
+     "kind": "fact",
+     "body": "backlog is about 120 tickets, mostly small route-planning fixes",
+     "source": "owner_answer",
+     "state": "current",
+     "learned_day": 2.54
+    }
+   ]
+  },
+  {
+   "id": "tomas",
+   "name": "Tomas Brandt",
+   "company": "Fernway Logistics",
+   "stage": "contacted",
+   "product_id": "backlog-audit",
+   "remembers": [
+    {
+     "id": "m2",
+     "kind": "fact",
+     "body": "Tomas Brandt is CTO of Fernway Logistics",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.04
+    }
+   ]
+  },
+  {
+   "id": "lior",
+   "name": "Lior Castellan",
+   "company": "Fernway Logistics",
+   "stage": "replied",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m3",
+     "kind": "fact",
+     "body": "Lior Castellan is Staff engineer at Fernway Logistics, indicating an engineering team",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.08
+    },
+    {
+     "id": "m4",
+     "kind": "fact",
+     "body": "Prospect wants test results and asks how the harness finds requirements",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.08
+    }
+   ]
+  },
+  {
+   "id": "sven",
+   "name": "Sven Aldous",
+   "company": "Fernway Logistics",
+   "stage": "contacted",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m5",
+     "kind": "fact",
+     "body": "Sven Aldous is VP engineering at Fernway Logistics.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.13
+    },
+    {
+     "id": "m6",
+     "kind": "fact",
+     "body": "Sven Aldous gives final sign-off on any spend that continues past a pilot.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.13
+    }
+   ]
+  },
+  {
+   "id": "amara",
+   "name": "Amara Delacroix",
+   "company": "Brightmoss Health",
+   "stage": "replied",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m7",
+     "kind": "fact",
+     "body": "The prospect has eight engineers.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.17
+    },
+    {
+     "id": "m8",
+     "kind": "fact",
+     "body": "The team is building clinic scheduling software.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.17
+    },
+    {
+     "id": "m9",
+     "kind": "fact",
+     "body": "The backlog consists mostly of compliance changes.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.17
+    },
+    {
+     "id": "m17",
+     "kind": "fact",
+     "body": "Asked for a discount because a competitor quoted $900",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.33
+    },
+    {
+     "id": "m24",
+     "kind": "fact",
+     "body": "Amara Delacroix is the Founder and CEO of Brightmoss Health",
+     "source": "owner_answer",
+     "state": "current",
+     "learned_day": 0.46
+    },
+    {
+     "id": "m25",
+     "kind": "fact",
+     "body": "A competitor quoted $900 for a pilot",
+     "source": "owner_answer",
+     "state": "current",
+     "learned_day": 0.46
+    }
+   ]
+  },
+  {
+   "id": "quinn",
+   "name": "Quinn Marlow",
+   "company": "Brightmoss Health",
+   "stage": "replied",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m10",
+     "kind": "fact",
+     "body": "Quinn Marlow is an Engineering lead at Brightmoss Health.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.21
+    },
+    {
+     "id": "m11",
+     "kind": "fact",
+     "body": "Quinn recommends tools but does not sign.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.21
+    },
+    {
+     "id": "m21",
+     "kind": "fact",
+     "body": "Handles patient data",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.46
+    },
+    {
+     "id": "m22",
+     "kind": "fact",
+     "body": "Concerned about HIPAA certification",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.46
+    }
+   ]
+  },
+  {
+   "id": "team-01",
+   "name": "Mira Lindqvist",
+   "company": "Copperline Freight",
+   "stage": "pilot_agreed",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m12",
+     "kind": "fact",
+     "body": "16 engineers",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.25
+    },
+    {
+     "id": "m13",
+     "kind": "fact",
+     "body": "90 small tickets in a dispatch planner",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.25
+    },
+    {
+     "id": "m23",
+     "kind": "fact",
+     "body": "120 small tickets currently",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.46
+    },
+    {
+     "id": "m31",
+     "kind": "fact",
+     "body": "Has approval up to $2,000",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 1.29
+    },
+    {
+     "id": "m32",
+     "kind": "fact",
+     "body": "Proposed call on Thursday at 14:00",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 1.29
+    },
+    {
+     "id": "m33",
+     "kind": "fact",
+     "body": "The prospect agreed to start the pilot.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 2.54
+    },
+    {
+     "id": "m34",
+     "kind": "fact",
+     "body": "The prospect wants to begin with the route-planning fixes.",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 2.54
+    }
+   ]
+  },
+  {
+   "id": "team-02",
+   "name": "Joel Achterberg",
+   "company": "Saltmarsh Media",
+   "stage": "opted_out",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m14",
+     "kind": "fact",
+     "body": "9 engineers; a backlog of small website fixes.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.29
+    }
+   ]
+  },
+  {
+   "id": "team-03",
+   "name": "Priya Venn",
+   "company": "Lanternfish Games",
+   "stage": "opted_out",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m15",
+     "kind": "fact",
+     "body": "22 engineers",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.33
+    },
+    {
+     "id": "m16",
+     "kind": "fact",
+     "body": "many small tool fixes nobody picks up",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.33
+    }
+   ]
+  },
+  {
+   "id": "team-04",
+   "name": "Oskar Fairweather",
+   "company": "Penny & Plough",
+   "stage": "replied",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m18",
+     "kind": "fact",
+     "body": "4 engineers; a few overdue fixes in a farm shop system.",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.38
+    },
+    {
+     "id": "m26",
+     "kind": "fact",
+     "body": "Competitor quoted $900, asked for a discount on the pilot",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.54
+    },
+    {
+     "id": "m28",
+     "kind": "fact",
+     "body": "Asked for a 20% discount again",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.96
+    }
+   ]
+  },
+  {
+   "id": "team-05",
+   "name": "Selma Okonjo",
+   "company": "Harbour Clinic Systems",
+   "stage": "replied",
+   "product_id": "delivery-harness",
+   "remembers": [
+    {
+     "id": "m19",
+     "kind": "fact",
+     "body": "11 engineers",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.42
+    },
+    {
+     "id": "m20",
+     "kind": "fact",
+     "body": "small changes to patient intake forms",
+     "source": "prospect_added",
+     "state": "current",
+     "learned_day": 0.42
+    },
+    {
+     "id": "m27",
+     "kind": "fact",
+     "body": "Handles patient data",
+     "source": "mail_received",
+     "state": "current",
+     "learned_day": 0.67
+    }
+   ]
+  }
+ ],
+ "opted_out": [
+  "team-02",
+  "team-03"
+ ],
+ "waiting_follow_ups": [
+  {
+   "who": "tomas",
+   "due_day": 10.04
+  },
+  {
+   "who": "sven",
+   "due_day": 10.13
+  },
+  {
+   "who": "lior",
+   "due_day": 15.63
+  }
+ ],
+ "changed_by_owner": [
+  {
+   "kind": "templates",
+   "id": "first-7d40ccee",
+   "from_day": 0.13,
+   "source": "approved:4a2517585d1f4190e48cd9c3e50aec234a0297c390241d9e5388ca7dd89e45eb",
+   "now": {
+    "id": "first-7d40ccee",
+    "purpose": "first",
+    "subject": "Improving {{company}}'s backlog flow",
+    "body": "Hi {{name}},\n\nI’m writing because your team’s backlog of small fixes often feels like it never reaches the top of the list. We help teams move those changes faster. In a recent project, we identified every hidden requirement on the Halden desk (discovery-17).\n\nHow many of the tickets in your current backlog at {{company}} are stalled because they are missing details?",
+    "product_id": "delivery-harness",
+    "claims": [
+     "discovery-17"
+    ]
+   }
+  },
+  {
+   "kind": "templates",
+   "id": "first-0ae7f26f",
+   "from_day": 0.17,
+   "source": "approved:7e6f28f230219227da65f881d3fbb92faf5041aa2e01c7bcaec10c0cdb54bfac",
+   "now": {
+    "id": "first-0ae7f26f",
+    "purpose": "first",
+    "subject": "Prioritizing the backlog at {{company}}",
+    "body": "Hi {{name}},\n\nI am writing because many teams struggle to decide which backlog items are truly worth doing first. Our Backlog Audit provides a 60-minute call with the owner and a written, ranked list of changes for your team at {{company}}.\n\nWe have no prior results to share yet for this service, but you would receive a clear assessment of your current list. The cost for the audit is {{price:audit}}.\n\nAre you currently confident that the most impactful work is at the top of your backlog?",
+    "product_id": "backlog-audit",
+    "claims": []
+   }
+  },
+  {
+   "kind": "templates",
+   "id": "follow-up-1-b174c829",
+   "from_day": 3.17,
+   "source": "approved:fe39c45d7ca3754678036ae03ad207126afa766f1fcadf4460e2ee1eea745d65",
+   "now": {
+    "id": "follow-up-1-b174c829",
+    "purpose": "follow-up-1",
+    "subject": "Prioritizing the backlog at {{company}}",
+    "body": "Hi {{name}},\n\nMany CTOs I speak with find that their backlog grows faster than their ability to prioritize it effectively. Our audit focuses specifically on ranking those items so you know what is actually worth doing next. \n\nThis is a 60-minute call with me and a written, ranked list of changes for {{price:audit}}. We don't build or deliver the code, so it is purely for decision-making.\n\nIs this on your radar right now, or is this not a priority for {{company}}?",
+    "product_id": "backlog-audit",
+    "claims": []
+   }
+  },
+  {
+   "kind": "templates",
+   "id": "follow-up-1-93fe1a86",
+   "from_day": 3.25,
+   "source": "approved:ba90bb7db62cee5397a84d2acec9ee2b2e940e48fb2a95286580da4b6c460b2f",
+   "now": {
+    "id": "follow-up-1-93fe1a86",
+    "purpose": "follow-up-1",
+    "subject": "Re: Improving {{company}}'s backlog flow",
+    "body": "Hi {{name}},\n\nOur delivery harness gate checks every version before it takes traffic, ensuring nothing is missed before deployment.\n\nWe offer a pilot {{price:pilot}} to get those small, stalled changes moving again over 2 weeks.\n\nIs this something you would consider for {{company}}, or should I reach out another time?",
+    "product_id": "delivery-harness",
+    "claims": [
+     "gate-before-traffic"
+    ]
+   }
+  }
+ ],
+ "forecasts": [
+  {
+   "stage": "contacted",
+   "made": 11,
+   "scored": 4,
+   "came_true": 2
+  },
+  {
+   "stage": "qualified",
+   "made": 11,
+   "scored": 4,
+   "came_true": 2
+  },
+  {
+   "stage": "replied",
+   "made": 8,
+   "scored": 3,
+   "came_true": 2
+  }
+ ]
+}

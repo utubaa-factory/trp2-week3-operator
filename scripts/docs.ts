@@ -1,6 +1,7 @@
 // npm run docs — writes OFFER.md, RULES.md and the generated tables from the registries, so a document cannot disagree with them.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { evidence } from './evidence.ts';
 import { priceText } from '../src/policy/prices.ts';
 import { readSeed, type Seed } from '../src/registry/registry.ts';
 import type { Actions, Agent, EntryOf, Kind, Models, Owner, Product, Rule } from '../src/registry/schemas.ts';
@@ -76,11 +77,12 @@ export const TABLES: Record<string, (seed: Seed) => string> = {
 };
 export const fillTables = (text: string, seed: Seed): string =>
   text.replace(/(<!-- table:(\w+) -->\n)[\s\S]*?(<!-- \/table -->)/g, (_m, open: string, id: string, close: string) => {
-    if (!TABLES[id]) throw new Error(`no table ${id}`);
-    return `${open}${TABLES[id](seed)}\n${close}`;
+    const made = TABLES[id] ? () => TABLES[id]!(seed) : evidence(seed, table)[id];
+    if (!made) throw new Error(`no table ${id}`);
+    return `${open}${made()}\n${close}`;
   });
 
-export const WRITTEN = ['README.md', 'ARCHITECTURE.md', 'CONTEXT.md'];
+export const WRITTEN = ['README.md', 'ARCHITECTURE.md', 'CONTEXT.md', 'FAILURES.md', 'RESULTS.md', 'AUTONOMY.md', 'CLAIMS.md'];
 export function documents(seed: Seed): Record<string, string> {
   return { 'OFFER.md': offer(seed), 'RULES.md': rules(seed), ...Object.fromEntries(WRITTEN.map((f) => [f, fillTables(readFileSync(join(root, f), 'utf8').replaceAll('\r\n', '\n'), seed)])) };
 }

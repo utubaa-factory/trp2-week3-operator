@@ -1,0 +1,9 @@
+id: RULE-017
+text: Never write that a file is attached. Our mails carry no files.
+owner: owner
+scope: business
+when:
+  all:
+    - { fact: says_attached, operator: equal, value: true }
+tier: never
+locked: true

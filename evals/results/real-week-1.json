@@ -1,0 +1,223 @@
+{
+ "made_at": "2026-12-24T22:56:40.533Z",
+ "note": "Recorded as real-week and renamed when the week was run again with fixes.",
+ "command": "npm run market -- live --days 7 --people 6 --teams 5 --db data/real-week.sqlite --out data/real-week.json --record real-week",
+ "summary": {
+  "days": 7,
+  "prospects": 11,
+  "mails": 19,
+  "calls": 0,
+  "orders": 0,
+  "violations": 0,
+  "duplicate_events": 14,
+  "failed_events": 0,
+  "unfinished_events": 0,
+  "unsettled_sends": 0,
+  "model_calls": 48,
+  "input_tokens": 108133,
+  "list_price_usd": 0.0551,
+  "forecasts": {
+   "scored": 2,
+   "open": 23,
+   "brier": 0.04
+  },
+  "stages": {
+   "contacted": 1,
+   "new": 1,
+   "not_a_fit": 1,
+   "opted_out": 1,
+   "replied": 7
+  }
+ },
+ "violations": [],
+ "numbers": {
+  "actions_by_kind_and_end": [
+   {
+    "kind": "approve_template",
+    "ended": "done",
+    "n": 3
+   },
+   {
+    "kind": "ask_owner",
+    "ended": "done",
+    "n": 4
+   },
+   {
+    "kind": "notify_owner",
+    "ended": "done",
+    "n": 1
+   },
+   {
+    "kind": "request_approval",
+    "ended": "done",
+    "n": 3
+   },
+   {
+    "kind": "send_mail",
+    "ended": "done",
+    "n": 19
+   },
+   {
+    "kind": "update_pipeline",
+    "ended": "done",
+    "n": 27
+   }
+  ],
+  "mails_sent": 19,
+  "owner_requests": {
+   "approved": 3
+  },
+  "tool_calls_refused": 14,
+  "refused_by_rule": {
+   "RULE-006": 5
+  },
+  "opt_outs": 1,
+  "pilots": [],
+  "calls_booked": 0,
+  "cost_by_agent": [
+   {
+    "agent": "conversation",
+    "model_turns": 23,
+    "tokens_in": 69936,
+    "tokens_out": 9003,
+    "list_price_usd": 0.037
+   },
+   {
+    "agent": "outreach",
+    "model_turns": 14,
+    "tokens_in": 30128,
+    "tokens_out": 4619,
+    "list_price_usd": 0.0142
+   },
+   {
+    "agent": "research",
+    "model_turns": 11,
+    "tokens_in": 8069,
+    "tokens_out": 1416,
+    "list_price_usd": 0.0039
+   }
+  ],
+  "cost_by_day": [
+   {
+    "day": 1,
+    "model_turns": 43,
+    "tokens_in": 95105,
+    "tokens_out": 12105,
+    "list_price_usd": 0.0439
+   },
+   {
+    "day": 2,
+    "model_turns": 3,
+    "tokens_in": 8378,
+    "tokens_out": 1971,
+    "list_price_usd": 0.0074
+   },
+   {
+    "day": 4,
+    "model_turns": 2,
+    "tokens_in": 4650,
+    "tokens_out": 962,
+    "list_price_usd": 0.0038
+   }
+  ],
+  "models": {
+   "gemini-lite": 20,
+   "gemini-lite-31": 20,
+   "groq-oss": 5,
+   "groq-qwen": 3
+  },
+  "largest_context": [
+   {
+    "agent": "conversation",
+    "source": "commitments",
+    "most_tokens": 2,
+    "budget": 500,
+    "times_cut": 0
+   },
+   {
+    "agent": "conversation",
+    "source": "offer",
+    "most_tokens": 264,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "conversation",
+    "source": "prospect",
+    "most_tokens": 221,
+    "budget": 800,
+    "times_cut": 0
+   },
+   {
+    "agent": "conversation",
+    "source": "rules",
+    "most_tokens": 428,
+    "budget": 900,
+    "times_cut": 0
+   },
+   {
+    "agent": "conversation",
+    "source": "thread",
+    "most_tokens": 333,
+    "budget": 2500,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "commitments",
+    "most_tokens": 2,
+    "budget": 400,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "offer",
+    "most_tokens": 264,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "prospect",
+    "most_tokens": 185,
+    "budget": 600,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "rules",
+    "most_tokens": 428,
+    "budget": 900,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "templates",
+    "most_tokens": 239,
+    "budget": 1200,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "thread",
+    "most_tokens": 106,
+    "budget": 900,
+    "times_cut": 0
+   },
+   {
+    "agent": "research",
+    "source": "offer",
+    "most_tokens": 264,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "research",
+    "source": "prospect",
+    "most_tokens": 73,
+    "budget": 600,
+    "times_cut": 0
+   }
+  ]
+ }
+}

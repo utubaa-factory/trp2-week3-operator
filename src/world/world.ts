@@ -148,7 +148,22 @@ export class World {
   /** One service per name in the action registry; what it calls is decided by the action's need. */
   services(): Record<string, Service> {
     const service: Service = { idempotent: false, send: (i) => this.send(i), repeats: (id, kind) => Object.values(this.fitFor(id, kind)?.args ?? {}).includes('key') };
-    return Object.fromEntries(['mail', 'calendar', 'pipeline', 'delivery', 'approvals'].map((n) => [n, service]));
+    // The owner delivers these themselves, so the order reaches them as a note. Without a way to tell them it counts as not sent.
+    const handoff: Service = {
+      idempotent: false,
+      repeats: (id) => service.repeats!(id, 'notify_owner'),
+      send: async (i) => {
+        const a = i.action as Action;
+        const p = this.engine.crm.prospect(i.sessionId, a.subject);
+        const note = `Order for you to deliver: ${a.product_id} for ${p?.name ?? a.subject}${p?.company ? `, ${p.company}` : ''}${p?.email ? ` (${p.email})` : ''}. ${String(a.payload.request)}`;
+        try {
+          return await this.send({ ...i, action: { kind: 'notify_owner', subject: a.subject, step: a.step, payload: { note } } });
+        } catch (e) {
+          throw e instanceof NoTool ? new Refused(`I have no way to hand this order to you: ${e.message}`) : e;
+        }
+      },
+    };
+    return { ...Object.fromEntries(['mail', 'calendar', 'pipeline', 'delivery', 'approvals'].map((n) => [n, service])), handoff };
   }
 
   private async send({ sessionId: id, idemKey, action, signal, still }: SendInput): Promise<unknown> {

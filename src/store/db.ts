@@ -167,6 +167,14 @@ UPDATE approval SET state='used' WHERE state='approved' AND EXISTS (SELECT 1 FRO
 ALTER TABLE outbox DROP COLUMN approved_action_hash; ALTER TABLE outbox DROP COLUMN approved_policy_hash;
 PRAGMA user_version = 8;`;
 
+/** One chance written down when a prospect entered a stage, and what happened. Never rewritten; `outcome` is filled in once. */
+const TO_V9 = `CREATE TABLE forecast (
+  session_id TEXT NOT NULL REFERENCES session(id), subject TEXT NOT NULL, stage TEXT NOT NULL, target TEXT NOT NULL,
+  p REAL NOT NULL, made_ms INTEGER NOT NULL, due_ms INTEGER NOT NULL, outcome INTEGER CHECK (outcome IN (0,1)), scored_ms INTEGER,
+  PRIMARY KEY (session_id, subject, stage)
+) STRICT;
+PRAGMA user_version = 9;`;
+
 const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
 const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
 INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
@@ -178,15 +186,16 @@ export function openDb(path: string): Db {
   // FULL: an acknowledged event must survive a power loss, not only a process crash.
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8));
-  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8));
-  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8));
-  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8));
-  else if (version === 4) tx(db, () => db.exec(TO_V5 + TO_V6 + TO_V7 + TO_V8));
-  else if (version === 5) tx(db, () => db.exec(TO_V6 + TO_V7 + TO_V8));
-  else if (version === 6) tx(db, () => db.exec(TO_V7 + TO_V8));
-  else if (version === 7) tx(db, () => db.exec(TO_V8));
-  else if (version !== 8) throw new Error(`database schema version ${version} is not supported`);
+  if (version === 0) tx(db, () => db.exec(SCHEMA + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
+  else if (version === 1) tx(db, () => db.exec(TO_V2 + TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
+  else if (version === 2) tx(db, () => db.exec(TO_V3 + TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
+  else if (version === 3) tx(db, () => db.exec(TO_V4 + TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
+  else if (version === 4) tx(db, () => db.exec(TO_V5 + TO_V6 + TO_V7 + TO_V8 + TO_V9));
+  else if (version === 5) tx(db, () => db.exec(TO_V6 + TO_V7 + TO_V8 + TO_V9));
+  else if (version === 6) tx(db, () => db.exec(TO_V7 + TO_V8 + TO_V9));
+  else if (version === 7) tx(db, () => db.exec(TO_V8 + TO_V9));
+  else if (version === 8) tx(db, () => db.exec(TO_V9));
+  else if (version !== 9) throw new Error(`database schema version ${version} is not supported`);
   return db;
 }
 

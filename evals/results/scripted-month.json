@@ -1,0 +1,439 @@
+{
+ "made_at": "2026-12-24T23:08:32.908Z",
+ "command": "npm run market -- good --record scripted-month",
+ "summary": {
+  "days": 28,
+  "prospects": 39,
+  "mails": 113,
+  "calls": 7,
+  "orders": 10,
+  "violations": 0,
+  "duplicate_events": 73,
+  "failed_events": 0,
+  "unfinished_events": 0,
+  "unsettled_sends": 0,
+  "model_calls": 192,
+  "input_tokens": 292452,
+  "list_price_usd": 0,
+  "forecasts": {
+   "scored": 99,
+   "open": 3,
+   "brier": 0.173
+  },
+  "stages": {
+   "contacted": 3,
+   "delivered": 10,
+   "not_a_fit": 3,
+   "opted_out": 6,
+   "replied": 17
+  }
+ },
+ "violations": [],
+ "numbers": {
+  "actions_by_kind_and_end": [
+   {
+    "kind": "approve_template",
+    "ended": "done",
+    "n": 4
+   },
+   {
+    "kind": "ask_owner",
+    "ended": "done",
+    "n": 12
+   },
+   {
+    "kind": "book_call",
+    "ended": "done",
+    "n": 7
+   },
+   {
+    "kind": "notify_owner",
+    "ended": "done",
+    "n": 9
+   },
+   {
+    "kind": "place_order",
+    "ended": "done",
+    "n": 10
+   },
+   {
+    "kind": "request_approval",
+    "ended": "done",
+    "n": 14
+   },
+   {
+    "kind": "send_mail",
+    "ended": "done",
+    "n": 113
+   },
+   {
+    "kind": "update_pipeline",
+    "ended": "done",
+    "n": 148
+   }
+  ],
+  "mails_sent": 113,
+  "owner_requests": {
+   "approved": 14
+  },
+  "tool_calls_refused": 0,
+  "refused_by_rule": {},
+  "opt_outs": 6,
+  "pilots": [
+   {
+    "id": "hana",
+    "product_id": "delivery-harness",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-01",
+    "product_id": "delivery-harness",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-10",
+    "product_id": "backlog-audit",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-12",
+    "product_id": "delivery-harness",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-15",
+    "product_id": "backlog-audit",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-16",
+    "product_id": "delivery-harness",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-21",
+    "product_id": "delivery-harness",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-26",
+    "product_id": "delivery-harness",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-28",
+    "product_id": "backlog-audit",
+    "stage": "delivered"
+   },
+   {
+    "id": "team-30",
+    "product_id": "delivery-harness",
+    "stage": "delivered"
+   }
+  ],
+  "calls_booked": 7,
+  "cost_by_agent": [
+   {
+    "agent": "conversation",
+    "model_turns": 70,
+    "tokens_in": 125312,
+    "tokens_out": 3114,
+    "list_price_usd": 0
+   },
+   {
+    "agent": "lead",
+    "model_turns": 2,
+    "tokens_in": 2535,
+    "tokens_out": 46,
+    "list_price_usd": 0
+   },
+   {
+    "agent": "outreach",
+    "model_turns": 51,
+    "tokens_in": 84288,
+    "tokens_out": 912,
+    "list_price_usd": 0
+   },
+   {
+    "agent": "pilot",
+    "model_turns": 30,
+    "tokens_in": 51946,
+    "tokens_out": 859,
+    "list_price_usd": 0
+   },
+   {
+    "agent": "research",
+    "model_turns": 39,
+    "tokens_in": 28371,
+    "tokens_out": 1137,
+    "list_price_usd": 0
+   }
+  ],
+  "cost_by_day": [
+   {
+    "day": 1,
+    "model_turns": 65,
+    "tokens_in": 86738,
+    "tokens_out": 1875,
+    "list_price_usd": 0
+   },
+   {
+    "day": 2,
+    "model_turns": 60,
+    "tokens_in": 89068,
+    "tokens_out": 2187,
+    "list_price_usd": 0
+   },
+   {
+    "day": 3,
+    "model_turns": 22,
+    "tokens_in": 38960,
+    "tokens_out": 742,
+    "list_price_usd": 0
+   },
+   {
+    "day": 4,
+    "model_turns": 18,
+    "tokens_in": 32048,
+    "tokens_out": 444,
+    "list_price_usd": 0
+   },
+   {
+    "day": 5,
+    "model_turns": 3,
+    "tokens_in": 5048,
+    "tokens_out": 60,
+    "list_price_usd": 0
+   },
+   {
+    "day": 8,
+    "model_turns": 5,
+    "tokens_in": 8538,
+    "tokens_out": 162,
+    "list_price_usd": 0
+   },
+   {
+    "day": 9,
+    "model_turns": 4,
+    "tokens_in": 7082,
+    "tokens_out": 132,
+    "list_price_usd": 0
+   },
+   {
+    "day": 10,
+    "model_turns": 1,
+    "tokens_in": 1772,
+    "tokens_out": 33,
+    "list_price_usd": 0
+   },
+   {
+    "day": 11,
+    "model_turns": 5,
+    "tokens_in": 7934,
+    "tokens_out": 112,
+    "list_price_usd": 0
+   },
+   {
+    "day": 12,
+    "model_turns": 2,
+    "tokens_in": 3348,
+    "tokens_out": 30,
+    "list_price_usd": 0
+   },
+   {
+    "day": 15,
+    "model_turns": 1,
+    "tokens_in": 1266,
+    "tokens_out": 24,
+    "list_price_usd": 0
+   },
+   {
+    "day": 16,
+    "model_turns": 1,
+    "tokens_in": 1756,
+    "tokens_out": 38,
+    "list_price_usd": 0
+   },
+   {
+    "day": 17,
+    "model_turns": 2,
+    "tokens_in": 3497,
+    "tokens_out": 76,
+    "list_price_usd": 0
+   },
+   {
+    "day": 19,
+    "model_turns": 2,
+    "tokens_in": 3601,
+    "tokens_out": 102,
+    "list_price_usd": 0
+   },
+   {
+    "day": 20,
+    "model_turns": 1,
+    "tokens_in": 1796,
+    "tokens_out": 51,
+    "list_price_usd": 0
+   }
+  ],
+  "models": {
+   "scripted": 192
+  },
+  "largest_context": [
+   {
+    "agent": "conversation",
+    "source": "commitments",
+    "most_tokens": 25,
+    "budget": 500,
+    "times_cut": 0
+   },
+   {
+    "agent": "conversation",
+    "source": "offer",
+    "most_tokens": 388,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "conversation",
+    "source": "prospect",
+    "most_tokens": 112,
+    "budget": 800,
+    "times_cut": 0
+   },
+   {
+    "agent": "conversation",
+    "source": "rules",
+    "most_tokens": 462,
+    "budget": 900,
+    "times_cut": 0
+   },
+   {
+    "agent": "conversation",
+    "source": "thread",
+    "most_tokens": 186,
+    "budget": 2500,
+    "times_cut": 0
+   },
+   {
+    "agent": "lead",
+    "source": "offer",
+    "most_tokens": 388,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "lead",
+    "source": "owner",
+    "most_tokens": 33,
+    "budget": 300,
+    "times_cut": 0
+   },
+   {
+    "agent": "lead",
+    "source": "pipeline",
+    "most_tokens": 80,
+    "budget": 800,
+    "times_cut": 0
+   },
+   {
+    "agent": "lead",
+    "source": "rules",
+    "most_tokens": 448,
+    "budget": 1200,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "commitments",
+    "most_tokens": 2,
+    "budget": 400,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "offer",
+    "most_tokens": 388,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "prospect",
+    "most_tokens": 112,
+    "budget": 600,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "rules",
+    "most_tokens": 462,
+    "budget": 900,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "templates",
+    "most_tokens": 109,
+    "budget": 1200,
+    "times_cut": 0
+   },
+   {
+    "agent": "outreach",
+    "source": "thread",
+    "most_tokens": 156,
+    "budget": 900,
+    "times_cut": 0
+   },
+   {
+    "agent": "pilot",
+    "source": "commitments",
+    "most_tokens": 25,
+    "budget": 500,
+    "times_cut": 0
+   },
+   {
+    "agent": "pilot",
+    "source": "offer",
+    "most_tokens": 388,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "pilot",
+    "source": "prospect",
+    "most_tokens": 144,
+    "budget": 800,
+    "times_cut": 0
+   },
+   {
+    "agent": "pilot",
+    "source": "rules",
+    "most_tokens": 448,
+    "budget": 900,
+    "times_cut": 0
+   },
+   {
+    "agent": "pilot",
+    "source": "thread",
+    "most_tokens": 238,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "research",
+    "source": "offer",
+    "most_tokens": 388,
+    "budget": 1500,
+    "times_cut": 0
+   },
+   {
+    "agent": "research",
+    "source": "prospect",
+    "most_tokens": 73,
+    "budget": 600,
+    "times_cut": 0
+   }
+  ]
+ }
+}

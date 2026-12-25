@@ -2,7 +2,7 @@
 
 <!-- Written by `npm run docs` from registry/. Edit the registry entry, not this file. test/docs.test.ts fails if they differ. -->
 
-15 rules. Each is one file in `registry/rules/`. Code checks a rule twice: when an agent drafts an action and again just before it is
+17 rules. Each is one file in `registry/rules/`. Code checks a rule twice: when an agent drafts an action and again just before it is
 sent (`src/policy/gate.ts`). No model takes part. When several rules match, the strictest wins. "Guidance" is text the agents read; code does not check it.
 Rules the owner adds during a run cover the whole business. A locked rule cannot change during a run, whoever asks.
 
@@ -23,6 +23,8 @@ Rules the owner adds during a run cover the whole business. A locked rule cannot
 | RULE-013 | Someone who has not written to us gets only wording the owner approved as a template. New wording waits for the owner. | waits for the owner | yes | Ezra Holm | whole business |
 | RULE-014 | A price or product change that the owner's words do not settle beyond doubt waits for a clear yes. | waits for the owner | yes | Ezra Holm | whole business |
 | RULE-015 | Send one person at most 2 follow-ups in 7 days. A follow-up is a mail to someone who has not written since our last one. Customers who agreed to a pilot still get news about it. | never | yes | Ezra Holm | whole business |
+| RULE-016 | Never tell a customer their pilot has started or their order is placed before an order status says so. | never | yes | Ezra Holm | whole business |
+| RULE-017 | Never write that a file is attached. Our mails carry no files. | never | yes | Ezra Holm | whole business |
 
 ## What each action needs when no rule matches
 

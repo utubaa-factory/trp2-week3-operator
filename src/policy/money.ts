@@ -36,6 +36,8 @@ export function moneyIn(text: string, evidence = ''): Money[] {
       const year = !topic && value >= 1900 && value < 2100;
       const partOf = /^\s+(?:out )?of\s+\d/i.test(rest) || /\d\s+(?:out )?of\s+$/i.test(lead);
       if (date || clock || year || partOf || /^(?:st|nd|rd|th|x)\b|^[/-]\d/i.test(rest) || COUNTED.test(rest)) continue;
+      // "Halden scored 100" says what the number is, whatever else the sentence is about.
+      if (proven.some((p) => p.figure === digits && new RegExp(`\\b${p.about}\\s+scored\\s+$`, 'i').test(lead))) continue;
       if (!topic && proven.some((p) => p.figure === digits && s.toLowerCase().includes(p.about))) continue;
       if (topic || value >= 100) found.push(money);
     }
