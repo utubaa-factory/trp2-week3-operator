@@ -1,0 +1,9 @@
+{
+  "kind": "mail.received",
+  "payload": {
+    "body": "Ready to book a call and order Product A pilot for week-2.",
+    "from_person": "p1_cto",
+    "lead_id": "p1",
+    "subject": "Pilot ready"
+  }
+}

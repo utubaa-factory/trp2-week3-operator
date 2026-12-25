@@ -35,6 +35,9 @@ An action that is not in this list is never allowed (`registry/actions/actions.y
 | `send_mail` | acts alone | yes |
 | `book_call` | acts, then tells the owner | yes |
 | `update_pipeline` | acts alone | no |
+| `record_opt_out` | acts alone | no |
+| `record_colleague` | acts alone | no |
+| `apply_policy` | acts alone | no |
 | `place_order` | waits for the owner | no |
 | `approve_template` | waits for the owner | no |
 | `change_product` | acts alone | no |

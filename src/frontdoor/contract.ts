@@ -30,7 +30,9 @@ export type FrontDoorOptions = {
   /** Called once for each new run, to start reading its world. */
   onRun?: (runId: string) => void;
   /** Which of our requests or people an event is about, by the world's own ids. */
-  about?: (runId: string, payload: unknown) => { ref?: string; subject?: string };
+  about?: (runId: string, payload: unknown) => { ref?: string; subject?: string; company?: string };
+  /** Runs before an event is read: the world is looked at first, so that the event meets what is true now. */
+  before?: (runId: string, kind: string, payload: unknown) => Promise<void>;
   /** The address of a person the world names by its own id. */
   emailOf?: (runId: string, person: string) => string | undefined;
   /** Never saved, wherever they turn up. The run's world token is added to these. */
@@ -101,14 +103,13 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
       if (!KINDS.includes(String(i.kind))) return sessions.remember(s.id, 'deliver', id, { event_id: id, status: 'ignored', summary: 'This kind of event is not in the contract.' });
       const at = virtualMs(i.virtual_now);
       const before = newestAction();
-      if (i.kind === 'tick') engine.tick(s.id, at);
-      else {
-        const body = toEvent(String(i.kind), i.payload, {
-          ...o.about?.(s.id, i.payload),
-          email: (x) => o.emailOf?.(s.id, x),
-        })!;
+      engine.sessions.advance(s.id, at);
+      await engine.receive(async () => {
+        await o.before?.(s.id, String(i.kind), i.payload);
+        if (i.kind === 'tick') return engine.tick(s.id, at);
+        const body = toEvent(String(i.kind), i.payload, { ...o.about?.(s.id, i.payload), email: (x) => o.emailOf?.(s.id, x) })!;
         events.ingest(s.id, id, body, at, { hold: holdFor(body) });
-      }
+      });
       await until(() => !engine.busy(s.id) || engine.waitingForWorld(s.id), o.waitMs ?? 45_000);
       const handled = !engine.busy(s.id);
       return sessions.remember(s.id, 'deliver', id, { event_id: id, status: handled ? 'handled' : 'accepted', summary: summary(s, before, handled) });

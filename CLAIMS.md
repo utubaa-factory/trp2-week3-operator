@@ -39,7 +39,8 @@ What we claim about this system, the file that backs each claim, and what we kno
 - One process and one disk. If the disk is lost, so is the state.
 - If every model is unreachable, nobody is told: all work waits and is tried again.
 - `status` never says "restarting". While the process restarts it does not answer, and afterwards it says "working" or "idle".
-- The names of the fields in the graded world's messages are not published. Ours are guesses until the first practice run shows real ones.
+- Mail, owner changes and ticks were seen in one practice run. Approval, call and delivery messages were not, so their field names are still guesses; approvals are also looked up.
+- The connection to the real tools is proven against our copy of them (`test/real-world.ts`), not yet in a second practice run.
 - The connection to an unknown world matches its tools by their descriptions. It has been tested with worlds we wrote, not yet with the graded one.
 
 **In the evidence**

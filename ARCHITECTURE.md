@@ -13,7 +13,7 @@ Each agent is one file in `registry/agents/`: role, goal, instructions, tools, c
 <!-- table:agents -->
 | Agent | Starts on | Tools | Models |
 | --- | --- | --- | --- |
-| `conversation` | `mail_received`, `task`, `owner_answer`, `redraft` | `send_mail`, `book_call`, `update_prospect`, `record_commitment`, `update_memory`, `record_opt_out`, `ask_owner`, `schedule_follow_up`, `no_action` | careful |
+| `conversation` | `mail_received`, `task`, `owner_answer`, `redraft` | `send_mail`, `book_call`, `update_prospect`, `record_commitment`, `update_memory`, `record_opt_out`, `ask_owner`, `hand_to_owner`, `schedule_follow_up`, `no_action` | careful |
 | `lead` | `session_started`, `owner_message`, `other` | `change_price`, `change_rule`, `add_rule`, `set_product_status`, `assign_task`, `notify_owner`, `no_action` | careful |
 | `outreach` | `stage_changed:qualified`, `follow_up_due`, `template_declined` | `use_template`, `propose_template`, `send_mail`, `no_action` | fast |
 | `pilot` | `stage_changed:pilot_agreed`, `order_status`, `quote_honored` | `place_order`, `send_mail`, `update_prospect`, `ask_owner`, `no_action` | careful |

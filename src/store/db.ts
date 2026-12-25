@@ -181,6 +181,19 @@ const TO_V10 = `CREATE TABLE no_reply (
 ) STRICT;
 PRAGMA user_version = 10;`;
 
+/** What one run's world taught us before any work: who is who, where to reach them, when the owner has time, and that the learning is done. */
+const TO_V11 = `ALTER TABLE world_run ADD COLUMN learned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE world_run ADD COLUMN channel TEXT;
+ALTER TABLE world_run ADD COLUMN owner_id TEXT;
+ALTER TABLE world_run ADD COLUMN slots TEXT;
+ALTER TABLE world_run ADD COLUMN leads TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE world_run ADD COLUMN channels TEXT NOT NULL DEFAULT '[]';
+CREATE TABLE world_contact (
+  session_id TEXT NOT NULL REFERENCES session(id), person_id TEXT NOT NULL, name TEXT NOT NULL, role TEXT, company TEXT, lead_id TEXT, channel_id TEXT, handle TEXT,
+  ours INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (session_id, person_id)
+) STRICT;
+PRAGMA user_version = 11;`;
+
 const COLUMNS = 'seq,session_id,idem_key,kind,action,action_hash,state,tier,reasons,policy_hash,approved_action_hash,approved_policy_hash,attempts,next_at,contact_hash,source_event,result,error';
 const TO_V2 = `ALTER TABLE outbox RENAME TO outbox_v1; DROP INDEX outbox_ready; ${OUTBOX}
 INSERT INTO outbox (${COLUMNS}) SELECT ${COLUMNS} FROM outbox_v1; DROP TABLE outbox_v1; ${APPROVALS} PRAGMA user_version = 2;`;
@@ -193,7 +206,7 @@ export function openDb(path: string): Db {
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   const version = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
   // A new database starts at version 3; every later step is the same for old and new ones.
-  const steps = [TO_V2, TO_V3, TO_V4, TO_V5, TO_V6, TO_V7, TO_V8, TO_V9, TO_V10];
+  const steps = [TO_V2, TO_V3, TO_V4, TO_V5, TO_V6, TO_V7, TO_V8, TO_V9, TO_V10, TO_V11];
   const newest = steps.length + 1;
   if (version > newest) throw new Error(`database schema version ${version} is not supported`);
   if (version < newest) tx(db, () => db.exec(version === 0 ? SCHEMA + steps.slice(2).join('') : steps.slice(version - 1).join('')));

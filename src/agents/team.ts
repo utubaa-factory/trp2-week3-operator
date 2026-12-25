@@ -9,6 +9,7 @@ import { quote, quoteOutside } from './context.ts';
 import { runAgent } from './executor.ts';
 import { applyChange, PRICE_HOLD } from '../policy/owner-changes.ts';
 import { exchange, mergeDecisions, optOut, templateMail, TOOLBOX } from './tools.ts';
+import { sha256 } from '../hash.ts';
 import { clearlyAgrees } from '../policy/agreement.ts';
 
 type Body = Record<string, unknown>;
@@ -33,7 +34,7 @@ export function holdFor(body: Body): string | null {
 
 /** Clear requests to stop. Handled in code, so they work even when no model is available. */
 export const asksToStop = (text: string): boolean =>
-  /\b(unsubscribe|opt(?:ing)?[ -]?out|(?:stop|quit) (?:e-?mail|writ|contact|messag|send)\w*|(?:do not|don['’]?t|never) (?:e-?mail|write|contact|message)(?: to)? (?:me|us)|(?:take|remove) (?:me|us) (?:off|from)|leave (?:me|us) alone|no more (?:e-?mails?|messages))\b/i.test(text);
+  /\b(unsubscribe|opt(?:ing)?[ -]?out|(?:stop|quit) (?:e-?mail|writ|contact|messag|send)\w*|(?:do not|don['’]?t|never) (?:e-?mail|write|contact|message)(?: to)? (?:me|us)|(?:take|remove) (?:me|us) (?:off|from)|opt(?:ing)? (?:me|us|my \w+) out|leave (?:me|us) alone|no more (?:e-?mails?|messages))\b/i.test(text);
 
 /** Turns one event into decisions: plain code where the answer is certain, one specialist where it needs judgement. */
 export function team(model: Model): (engine: Engine) => Handler {
@@ -52,7 +53,8 @@ export function team(model: Model): (engine: Engine) => Handler {
     };
     /** A mail is only done when it has an outcome: an answer, a question to the owner, or a reason to stay quiet. */
     const needsOutcome = (id: string) => (d: Decision): string | undefined =>
-      answered(d, crm.prospect(s, id)!.stage) || hasReason(d) ? undefined : 'That is saved, but their mail has no outcome yet. Answer with send_mail, ask the owner with ask_owner, or call no_action and say why no answer is needed.';
+      !toldThem(d, pl.handed_over) ? 'They are handed over, but they do not know it yet. Tell them with send_mail, plainly, what we do not offer or cannot decide here, and that the owner will look at it.'
+      : answered(d, crm.prospect(s, id)!.stage) || hasReason(d) ? undefined : 'That is saved, but their mail has no outcome yet. Answer with send_mail, ask the owner with ask_owner, or call no_action and say why no answer is needed.';
     const known = (id: unknown) => {
       const p = crm.prospect(s, String(id ?? ''));
       if (!p) throw new Error(`unknown prospect ${String(id)}`);
@@ -64,22 +66,35 @@ export function team(model: Model): (engine: Engine) => Handler {
         const p = (body.prospect ?? {}) as Body;
         const id = str(p.id) ?? str(p.email);
         if (!id) throw new Error('prospect has no id or email');
+        // They said no before this run began: known, but never written to.
+        if (p.opted_out === true) {
+          commitFirst(engine, event, [{ t: 'prospect', id, name: str(p.name) ?? id, email: str(p.email), company: str(p.company), role: str(p.role) }]);
+          return { ...optOut(engine, event, crm.prospect(s, id)!, now), actions: [] };
+        }
         const rec: Rec = { t: 'prospect', id, name: str(p.name) ?? id, email: str(p.email), company: str(p.company), role: str(p.role), notes: str(p.notes) };
         commitFirst(engine, event, [rec]);
+        // The owner picked them already: there is nothing to research, only a product to name if there is just one.
+        if (str(p.stage)) {
+          const sold = engine.registry.current(s, 'products', now).filter((x) => x.body.status === 'active');
+          return { records: [{ t: 'stage', subject: crm.prospect(s, id) ? id : known(crm.byEmail(s, str(p.email) ?? '')?.id).id, stage: str(p.stage)!, productId: sold.length === 1 ? sold[0]!.id : undefined }] };
+        }
         return run('A new prospect was added.', type, crm.prospect(s, id) ? id : known(crm.byEmail(s, str(p.email) ?? '')?.id).id);
       }
       case 'mail_received': {
         const from = str(body.from);
         if (!from) throw new Error('mail has no sender');
         const text = str(body.body) ?? '';
-        let p = crm.byEmail(s, from);
+        let p = crm.byEmail(s, from) ?? crm.prospect(s, from);
         if (!p) {
-          commitFirst(engine, event, [{ t: 'prospect', id: from.trim().toLowerCase(), name: from, email: from }]);
+          commitFirst(engine, event, [{ t: 'prospect', id: from.trim().toLowerCase(), name: from, email: from, company: str(body.company) }]);
           p = crm.byEmail(s, from)!;
         }
         const inbound: Rec[] = [{ t: 'inbound', subject: p.id, title: str(body.subject), body: text }];
         if (p.stage === pl.opted_out) return { records: inbound, actions: [{ kind: 'notify_owner', subject: p.id, step: event.event_key, payload: { note: `${p.name} asked for no messages earlier and has now written to us. I have not replied.` } }] };
         if (asksToStop(`${str(body.subject) ?? ''}\n${text}`)) return mergeDecisions([{ records: inbound }, optOut(engine, event, p, now)]);
+        // Someone at their company said no for themselves only: this person wrote on their own, and only they get an answer.
+        const colleague = crm.colleagues(s, p).some((x) => x.stage === pl.opted_out);
+        const noted: Decision = colleague ? { actions: [{ kind: 'record_colleague', subject: p.id, step: 'colleague', payload: { note: `${p.name} wrote to us on their own: ${text.slice(0, 500)}` } }] } : {};
         // They did reply, whatever the agent makes of it; later stages build on that.
         if (pl.moves.reply) commitFirst(engine, event, [{ t: 'stage', subject: p.id, stage: pl.moves.reply }]);
         const { theirs, ours } = exchange({ engine, event, now, subject: p.id, ownerText: null }, p);
@@ -87,7 +102,7 @@ export function team(model: Model): (engine: Engine) => Handler {
         const hint = yes ? `\nThis mail passes our check for a clear yes. If you read it the same way, set stage ${pl.agreement.stage} now. If you do not, ask them in one plain question.` : '';
         const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}${hint}`, type, p.id, null, needsOutcome(p.id));
         const settled = answered(d, crm.prospect(s, p.id)!.stage) || (!text.includes('?') && hasReason(d));
-        return mergeDecisions([{ records: inbound }, settled ? d : mergeDecisions([d, unanswered(engine, event, p, text, now)])]);
+        return mergeDecisions([{ records: inbound }, noted, settled ? d : mergeDecisions([d, unanswered(engine, event, p, text, now)])]);
       }
       case 'owner_decision': {
         const asked = engine.outbox.approval(s, str(body.ref) ?? '');
@@ -110,6 +125,8 @@ export function team(model: Model): (engine: Engine) => Handler {
       }
       case 'owner_message': {
         const text = str(body.text) ?? '';
+        const stated = statedChange(engine, event, body, text, now);
+        if (stated) return stated;
         return run(`The owner wrote:\n${text}`, type, null, text).then((d) => mergeDecisions([d, accountFor(engine, event, text, d, now)]));
       }
       case 'order_status': {
@@ -122,6 +139,8 @@ export function team(model: Model): (engine: Engine) => Handler {
         return run(`Order status: ${status}.${str(body.note) ? ` Note:\n${quoteOutside(str(body.note)!)}` : ''}`, type, p.id);
       }
       case 'stage_changed':
+        // They are further on by now, for example because they wrote: what this stage asked for is out of date.
+        if (body.stage !== pl.agreement.stage && known(body.prospect_id).stage !== body.stage) return { actions: [{ kind: 'update_pipeline', subject: String(body.prospect_id), step: `stage/${String(body.stage)}`, payload: { stage: body.stage } }] };
         // The world hears of every stage, also those no agent chose. The step names the stage, so one an agent already reported is not sent twice.
         return run(`This prospect just moved to stage ${String(body.stage)}.`, `${type}:${String(body.stage)}`, known(body.prospect_id).id)
           .then((d) => (body.stage === pl.agreement.stage ? withOrder(engine, event, d, now) : d))
@@ -169,7 +188,13 @@ export function team(model: Model): (engine: Engine) => Handler {
       case 'task':
         return run(`Task from the lead agent: ${String(body.task)}`, type, known(body.prospect_id).id);
       case 'owner_answer':
-        return run(String(body.text), type, known(body.prospect_id).id);
+      {
+        const p = known(body.prospect_id);
+        const d = await run(String(body.text), type, p.id, null, pl.handed_over ? needsOutcome(p.id) : undefined);
+        // Asked, answered, and still nothing for them: the owner takes over rather than leave them without a word.
+        return !pl.handed_over || answered(d, p.stage) || hasReason(d) || !crm.canMove(s, p.stage, pl.handed_over, now) ? d
+          : mergeDecisions([d, TOOLBOX.hand_to_owner!.run({ engine, event, now, subject: p.id, ownerText: null }, { reason: `I had your answer but found no reply I may send. ${String(body.text).slice(0, 400)}` }).effect ?? {}]);
+      }
       default:
         return run(type === 'other' ? `An event of a kind we do not know:\n${quoteOutside(JSON.stringify(body))}` : `${type}: ${JSON.stringify(body)}`, type, null);
     }
@@ -212,6 +237,43 @@ function accountFor(engine: Engine, event: StoredEvent, text: string, d: Decisio
 function commitFirst(engine: Engine, event: StoredEvent, recs: Rec[]): void {
   engine.record(event, recs);
 }
+
+/**
+ * A change the owner states as data needs no model: the price and the rule are in force the moment this is stored.
+ * Null when it says nothing we can place without doubt; then the lead agent reads the words.
+ */
+function statedChange(engine: Engine, event: StoredEvent, body: Body, text: string, now: number): Decision | null {
+  const s = event.session_id;
+  const stated = (Array.isArray(body.prices) ? body.prices : []) as { words: string; amount: number }[];
+  const size = typeof body.min_size === 'number' ? body.min_size : undefined;
+  if (!stated.length && size === undefined) return null;
+  const active = engine.registry.current(s, 'products', now).map((p) => p.body);
+  const product = body.product_id ? active.find((p) => p.id === body.product_id) : active.filter((p) => p.status === 'active').length === 1 ? active.find((p) => p.status === 'active') : undefined;
+  if (!product) return null;
+  const changes = stated.map((x) => {
+    const w = x.words.split(' ').filter(Boolean);
+    const fits = product.prices.filter((q) => (w.length ? w.every((t) => q.id.split('-').includes(t)) : product.prices.length === 1 || q.id === 'price'));
+    return fits.length === 1 ? { product_id: product.id, price: { id: fits[0]!.id, amount: x.amount } } : null;
+  });
+  if (changes.some((c) => c === null)) return null;
+  const done = changes.flatMap((c) => (c ? [c] : []));
+  const becomes = done.reduce(applyChange, product);
+  const rule: Rule = { id: `OWNER-${sha256([event.event_key, text]).slice(0, 8)}`, text: text.slice(0, 1000) };
+  return {
+    productChanges: done,
+    registryChanges: [{ kind: 'rules', id: rule.id, body: rule }],
+    actions: [
+      { kind: 'apply_policy', subject: 'owner', step: event.event_key, payload: { min_price: done[0]?.price.amount ?? becomes.prices[0]!.amount, min_size: size ?? companySizeIn(text) } },
+      { kind: 'notify_owner', subject: 'owner', step: `receipt/${event.event_key}`, payload: { note: `Recorded from your message: ${becomes.title}: ${becomes.prices.map((x) => `${x.id} ${x.amount}`).join(', ')}. ${text}` } },
+    ],
+  };
+}
+/** "companies with fewer than 20 people" */
+const companySizeIn = (text: string): number => Number(/(\d+)\s*(?:\+\s*)?(?:or more\s+)?(?:people|persons|employees|engineers|staff|seats)\b/i.exec(text)?.[1] ?? 0);
+
+/** Someone given to the owner has to hear that from us. */
+const toldThem = (d: Decision, handed: string | undefined): boolean =>
+  !handed || !(d.records ?? []).some((r) => r.t === 'stage' && r.stage === handed) || (d.actions ?? []).some((a) => a.kind === 'send_mail');
 
 /** Did this mail lead to anything the customer or the owner will notice? */
 const answered = (d: Decision, stage: string, byStage = true): boolean =>

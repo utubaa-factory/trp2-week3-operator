@@ -8,6 +8,10 @@ actions:
     { tier: act, contacts_person: true, service: mail, if_yes: "This exact mail goes to {who}, once.", if_no: "This mail is never sent. The agent hears your reason and may write a different one." }
   book_call: { tier: act_and_tell, contacts_person: true, service: calendar }
   update_pipeline: { tier: act, contacts_person: false, service: pipeline }
+  # Facts the world keeps too: who opted out, a colleague who wrote by themselves, and the owner's price in force.
+  record_opt_out: { tier: act, contacts_person: false, service: pipeline }
+  record_colleague: { tier: act, contacts_person: false, service: pipeline }
+  apply_policy: { tier: act, contacts_person: false, service: pipeline }
   place_order:
     { tier: wait_for_owner, contacts_person: false, service: delivery, channels: { factory_contract_v1: delivery, owner_handoff: handoff }, if_yes: "One order for {who} goes to delivery, at the price shown.", if_no: "Nothing is ordered. The agent hears your reason and tells {who}." }
   approve_template:

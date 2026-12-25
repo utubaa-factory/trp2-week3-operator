@@ -67,6 +67,8 @@ export type EngineOptions = {
   retry?: Retry;
   /** False while this run may not touch the outside world. What is ready then waits. */
   mayWrite?: (sessionId: string) => boolean;
+  /** False while this run's products and rules are still being read. Events then wait, safely stored. */
+  mayHandle?: (sessionId: string) => boolean;
   sendTimeoutMs?: number;
   now?: () => number;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
@@ -87,6 +89,8 @@ export class Engine {
   private readonly handler: Handler | undefined;
   private readonly services: Record<string, Service>;
   private readonly now: () => number;
+  /** Events at the door that are not stored yet. What they say may forbid a send, so nothing leaves meanwhile. */
+  private arriving = 0;
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | null = null;
 
@@ -176,7 +180,7 @@ export class Engine {
   private priceChanged(row: OutboxRow, a: Action, old: Quote[]): void {
     const s = row.session_id;
     if (!this.crm.prospect(s, a.subject)) return;
-    const quoted = row.kind === 'place_order' ? old.filter((q) => this.outbox.deliveredQuote(s, a.subject, q)) : [];
+    const quoted = row.kind === 'place_order' && this.crm.owner(s, this.sessions.get(s)!.virtual_ms).honor_old_quotes ? old.filter((q) => this.outbox.deliveredQuote(s, a.subject, q)) : [];
     const step = `${row.idem_key}/${row.action_hash}`;
     if (quoted.length) this.outbox.enqueue(s, { kind: 'honor_quote', subject: a.subject, step, payload: { quotes: quoted, question: `The customer agreed at ${quoted.map((q) => `$${q.amount} ${q.says}`).join(', ')}, which we sent them. Keep that price for this customer?` } }, row.source_event);
     else this.events.put(s, `redraft/${step}`, { type: 'redraft', prospect_id: a.subject, kind: row.kind, ref: row.idem_key, step: a.step, template_id: a.template_id, old: a.draft ?? a.payload.body ?? a.payload.request }, null, { origin: 'internal' });
@@ -235,6 +239,8 @@ export class Engine {
 
   private async handleOne(): Promise<boolean> {
     if (!this.handler) return false; // no agents yet: events wait, safely stored
+    const s = this.sessions.newest();
+    if (s && this.o.mayHandle?.(s.id) === false) return false;
     if (this.crm.timersDue()) tx(this.db, () => this.crm.fireTimers());
     const event = this.events.claim(this.now());
     if (!event) return false;
@@ -253,8 +259,17 @@ export class Engine {
     return true;
   }
 
+  /** Runs `store` while no send may start. */
+  async receive<T>(store: () => Promise<T>): Promise<T> {
+    this.arriving++;
+    try { return await store(); } finally { this.arriving--; }
+  }
+
   /** Only one run is open at a time. */
   private blocked(): boolean {
+    return this.arriving > 0 || this.closed();
+  }
+  private closed(): boolean {
     const s = this.sessions.newest();
     return s !== undefined && this.o.mayWrite?.(s.id) === false;
   }
@@ -273,7 +288,7 @@ export class Engine {
       const input = { sessionId: c.row.session_id, idemKey: c.row.idem_key, action: c.action };
       // An earlier attempt may have landed since we last looked, so look once more before repeating it.
       const landed = c.row.uncertain_at !== null && !canRepeat(service, c.row) && service.find ? await service.find(input) : null;
-      this.outbox.done(c.row.seq, landed ?? (await service.send({ ...input, signal, still: () => this.outbox.stillAllowed(c.row.seq) })));
+      this.outbox.done(c.row.seq, landed ?? (await service.send({ ...input, signal, still: () => this.arriving === 0 && this.outbox.stillAllowed(c.row.seq) })));
     } catch (e) {
       if (e instanceof NotSent) this.tryLater(c.row, text(e));
       else if (e instanceof Refused) this.giveUp(c.row, text(e));
@@ -363,8 +378,9 @@ export class Engine {
 
   /** All that is left is sends that wait for the world to open. */
   waitingForWorld(sessionId: string): boolean {
+    if (this.closed() && this.o.mayHandle?.(sessionId) === false) return true;
     const { events: e, outbox: o } = this.counts(sessionId);
-    return this.blocked() && !e.pending && !e.processing && !o.sending && !this.crm.timersDue();
+    return this.closed() && !e.pending && !e.processing && !o.sending && !this.crm.timersDue();
   }
 
   /** Actions that were wanted but never finished. */

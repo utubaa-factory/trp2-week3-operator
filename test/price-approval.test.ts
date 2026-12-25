@@ -147,7 +147,7 @@ describe('the database', () => {
       const db = openDb(path);
       expect(db.prepare('SELECT idem_key, state FROM outbox').all()).toEqual([{ idem_key: 'k', state: 'done' }]);
       expect(db.prepare('SELECT COUNT(*) n FROM approval').get()).toEqual({ n: 0 });
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 10 });
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 11 });
       db.close();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -161,7 +161,7 @@ describe('the database', () => {
       a.engine.db.close();
       const m = fakeMail();
       const b = setup({ path, services: { mail: m.service } });
-      expect([ownerDecides(b.engine, ask, true), ownerDecides(b.engine, ask, true)]).toEqual(['approved', 'old']);
+      expect([ownerDecides(b.engine, ask, true), ownerDecides(b.engine, ask, true)]).toEqual(['approved', 'same']);
       await b.engine.drain();
       expect(m.delivered).toHaveLength(1);
       b.engine.db.close();

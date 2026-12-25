@@ -4,9 +4,29 @@ const isObj = (v: unknown): v is Json => v !== null && typeof v === 'object' && 
 /** What a tool answered, as data where it is data. */
 export function dataOf(result: unknown): unknown {
   if (!isObj(result)) return result;
-  if (isObj(result.structuredContent)) return result.structuredContent;
+  if (isObj(result.structuredContent)) return inner(result.structuredContent);
   const text = (Array.isArray(result.content) ? result.content : []).flatMap((c) => (isObj(c) && typeof c.text === 'string' ? [c.text] : [])).join('\n');
-  try { return JSON.parse(text) as unknown; } catch { return text; }
+  try { return inner(JSON.parse(text)); } catch { return text; }
+}
+/** Sim Hours wraps every answer: { ok, error, data }, and for a service { tool, status, response } inside. A failure keeps its wrapping. */
+function inner(v: unknown): unknown {
+  if (!isObj(v) || v.ok !== true || !isObj(v.data)) return v;
+  const d = v.data;
+  if (typeof d.tool !== 'string' || !('response' in d)) return d;
+  return d.status === undefined || d.status === 'ok' ? d.response : { error: d.response ?? d.status, status: d.status };
+}
+
+/** Every object in an answer that passes the test, wherever it sits. */
+export function objectsIn(v: unknown, test: (o: Json) => boolean, depth = 6): Json[] {
+  if (!v || typeof v !== 'object' || depth === 0) return [];
+  return isObj(v) && test(v) ? [v] : Object.values(v).flatMap((x) => objectsIn(x, test, depth - 1));
+}
+export const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+/** What a person said, in whatever field it came. */
+export function saidIn(v: unknown): string | undefined {
+  if (typeof v === 'string') return str(v);
+  for (const k of ['reply', 'answer', 'text', 'message', 'content']) for (const o of objectsIn(v, (x) => str(x[k]) !== undefined)) return str(o[k]);
+  return undefined;
 }
 
 /** An error the tool reports, either the MCP way or inside an ordinary answer. */

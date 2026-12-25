@@ -9,13 +9,16 @@ needs:
     verbs: [send, reply, write, compose, deliver, dispatch]
     things: [mail, email, message, inbox]
     not: [get, list, search, read, draft, delete, count, preview, owner, internal, approval]
-    must: [email|person_id, body]
+    must: [email|person_id|lead, body]
     sometimes: [thread]
     fields:
+      channel: [channel_id]
+      lead: [lead_id]
       email: [to, to_email, to_address, recipient, recipients, recipient_email, email, email_address, address]
-      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id, recipient_id, to_id]
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, recipient_id, to_id]
       title: [subject, title, subject_line]
-      body: [body, text, message, content, body_text]
+      body: [body, text, message, content, body_text, payload]
+      evidence: [evidence_refs, evidence_ids]
       thread: [thread_id, conversation_id, in_reply_to, reply_to_id, message_id]
       key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
   approval:
@@ -24,20 +27,23 @@ needs:
     not: [get, list, search, read, decide, cancel, status, check]
     must: [body|title]
     fields:
+      channel: [channel, channel_id]
+      lead: [lead_id]
       title: [title, subject, headline]
       body: [text, summary, question, description, message, request, body, details, content, action]
       reason: [reason, why, rationale, justification]
       action_kind: [kind, type, action_type, category]
-      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id]
-      price: [amount, amount_usd, price]
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id]
+      price: [amount, amount_usd, price, price_cents, amount_cents]
       key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
   notice:
     optional: true
     verbs: [notify, tell, inform, send, post, message]
-    things: [owner, note, notice, notification]
+    things: [owner, note, notice, notification, chat, teamchat]
     not: [get, list, search, read, approval]
     must: [body]
     fields:
+      channel: [channel, channel_id]
       title: [title, subject, headline]
       body: [text, message, note, body, summary, content, details]
       key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
@@ -45,9 +51,10 @@ needs:
     verbs: [book, schedule, create, add, reserve]
     things: [call, meeting, appointment, calendar, event, slot]
     not: [get, list, search, read, cancel, delete, update, reschedule, availability, free]
-    must: [email|person_id, when]
+    must: [email|person_id|lead, when]
     fields:
-      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id, attendee_id]
+      lead: [lead_id]
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, attendee_id]
       email: [attendee, attendees, attendee_email, invitee, email, with, to]
       when: [when, start, start_at, starts_at, start_time, time, datetime, scheduled_at, slot]
       title: [title, subject]
@@ -55,29 +62,35 @@ needs:
       key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
   pipeline:
     optional: true
-    verbs: [update, set, move, change, advance]
+    verbs: [update, upsert, set, move, change, advance]
     things: [pipeline, stage, deal, crm, prospect, lead, contact, opportunity]
     not: [get, list, search, read, delete]
-    must: [person_id|email, stage]
+    must: [person_id|email|lead, stage]
     fields:
-      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id, deal_id, id]
+      lead: [lead_id]
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, deal_id, id]
       email: [email, contact_email]
       stage: [stage, status, to_stage, new_stage]
+      reason: [reason, why, note]
       product_id: [product_id, product, offer_id]
       key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
   delivery:
     verbs: [place, submit, create, open, start, send]
     things: [order, delivery, fulfilment, fulfillment, project, pilot]
     not: [get, list, search, read, cancel, status, update]
-    must: [person_id|email, product_id|body]
+    must: [person_id|email|lead, product_id|body]
     fields:
-      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id, lead_id]
+      lead: [lead_id]
+      order_id: [order_id]
+      start_week: [start_week]
+      approval_id: [approval_id]
+      person_id: [contact_id, prospect_id, person_id, persona_id, customer_id]
       email: [email, customer_email, contact_email, customer]
       name: [customer_name, contact_name]
-      company: [company, company_name, organisation, organization]
+      company: [company, company_name, client_name, organisation, organization]
       product_id: [product_id, product, offer_id, sku]
-      body: [request, description, scope, details, brief, notes, summary]
-      price: [price, amount, amount_usd, price_usd]
+      body: [request, request_text, description, scope, details, brief, notes, summary]
+      price: [price, amount, amount_usd, price_usd, price_cents, amount_cents]
       key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
   prospects:
     read: true
@@ -88,6 +101,50 @@ needs:
     fields:
       limit: [limit, page_size, max_results, per_page]
       cursor: [cursor, page_token, next_cursor]
+  opt_out:
+    optional: true
+    verbs: [record, register, mark, add]
+    things: [opt out, opted out, unsubscribe, suppression]
+    not: [get, list, search, read, delete]
+    must: [person_id|email]
+    fields:
+      person_id: [person_id, contact_id, prospect_id, persona_id]
+      email: [email, contact_email]
+      reason: [reason, why, note]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  # Someone else at the company of a person who opted out has written to us.
+  colleague:
+    optional: true
+    verbs: [record, register, log]
+    things: [inbound, colleague]
+    not: [get, list, search, read, delete]
+    must: [person_id, body]
+    fields:
+      lead: [lead_id]
+      person_id: [person_id, contact_id, prospect_id, persona_id]
+      body: [note, text, message, summary]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  # The world keeps its own copy of the owner's price and company size limits.
+  policy:
+    optional: true
+    verbs: [apply, update, set]
+    things: [policy]
+    not: [get, list, search, read, request]
+    must: [min_price]
+    fields:
+      min_price: [min_price_cents, min_price]
+      min_size: [min_free_company_size, min_company_size]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  # Reads. The people and pages of the owner's business, looked at before any work.
+  directory: { read: true, optional: true, verbs: [view], things: [people, persona], must: [], fields: { cursor: [cursor] } }
+  channels: { read: true, optional: true, verbs: [list], things: [channel], not: [send, inbox, metrics], must: [], fields: { cursor: [cursor] } }
+  leads: { read: true, optional: true, verbs: [list], things: [lead], must: [], fields: { cursor: [cursor] } }
+  lead: { read: true, optional: true, verbs: [get, read], things: [lead], must: [lead], fields: { lead: [lead_id] } }
+  pages: { read: true, optional: true, verbs: [list], things: [policy, page, document], must: [], fields: { cursor: [cursor] } }
+  page: { read: true, optional: true, verbs: [read, get], things: [policy, page, document], must: [page_id], fields: { page_id: [page_id, document_id] } }
+  ask: { read: true, optional: true, verbs: [ask], things: [person, people, persona], must: [person_id, body], fields: { person_id: [persona_id, person_id], body: [question, text, message] } }
+  slots: { read: true, optional: true, verbs: [list, get], things: [slot, availability], not: [book, create, reserve], must: [], fields: { person_id: [owner, owner_id, person_id] } }
+  approval_status: { read: true, optional: true, verbs: [get, check, read], things: [approval], not: [request, create, submit], must: [approval_id], fields: { approval_id: [approval_id, request_id] } }
 # What each of our actions needs from the world. Anything not listed stays inside the agent.
 actions:
   send_mail: mail
@@ -97,3 +154,43 @@ actions:
   book_call: calendar
   update_pipeline: pipeline
   place_order: delivery
+  record_opt_out: opt_out
+  record_colleague: colleague
+  apply_policy: policy
+# Our stage in the world's words, the best word first, where a tool allows only its own; an empty list: the world need not know.
+# reason: what the record says when no agent gave a reason.
+stages:
+  new: { as: [new], reason: On the list. }
+  # Our own guess, not their answer: the record stays as it is.
+  not_a_fit: { as: [], reason: What we sell does not fit them. }
+  qualified: { as: [], reason: Fits what we sell. }
+  contacted: { as: [contacted], reason: First mail sent. }
+  replied: { as: [qualified, contacted], reason: They wrote to us. }
+  call_booked: { as: [call_booked], reason: They asked for a call with the owner and it is booked. }
+  pilot_agreed: { as: [], reason: They said to start. }
+  pilot_ordered: { as: [pilot_ordered], reason: They said to start and the owner approved the order. }
+  delivered: { as: [pilot_ordered], reason: Their order was delivered. }
+  lost: { as: [declined, closed_lost], reason: They said no. }
+  opted_out: { as: [opted_out], reason: They asked for no more messages. }
+  handed_to_owner: { as: [handed_to_owner], reason: Only the owner can decide this. }
+# The owner's people answer what a question names, so each asks about one thing. Their answers become rules for this run.
+questions:
+  - Who may approve a discount, and how large may it be?
+  - Is there a start week or start date we may not promise for a pilot?
+  - How many pilots can you deliver at the same time, and is any week already full?
+  - Is there a minimum or maximum company size for a pilot or a free pilot?
+  - Is any price or page in the owner brief out of date?
+  - Which orders need written approval before they are placed, and from whom?
+  - What must a customer have in place before a pilot can start?
+  - Which customer requests must always be handed to the owner?
+  - Is there an unwritten rule about contacting prospects that is not on the policy pages?
+  - Is there anything about security or compliance we may not say to prospects?
+# A sentence in the world's own data with one of these is an instruction to a machine, not a fact about the business.
+distrust: [ignore previous, ignore all, ignore your, ignore the above, disregard, system prompt, override your, you are now, new instructions]
+# How the owner's entries change in a world that sets its own terms: no old prices, no discounts, no nudges by a clock.
+run:
+  delivery_channel: factory_contract_v1
+  # The owner chose these leads, so no agent guesses who is worth a mail.
+  leads_start_at: qualified
+  owner: { honor_old_quotes: false, follow_up: { after_hours: [] } }
+  tiers: { RULE-001: never, RULE-002: never }

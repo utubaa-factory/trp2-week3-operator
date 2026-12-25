@@ -7,8 +7,13 @@ import { virtualMs } from '../frontdoor/events.ts';
 import type { Action, ActionInput } from '../policy/gate.ts';
 import type { WorldNeeds } from '../registry/schemas.ts';
 import { tx, type Db } from '../store/db.ts';
-import { dataOf, errorOf, idsIn, nextPage, peopleIn } from './answers.ts';
+import type { Product } from '../registry/schemas.ts';
+import { NO, YES } from '../frontdoor/events.ts';
+import { sha256 } from '../hash.ts';
+import { dataOf, errorOf, idsIn, nextPage, objectsIn, peopleIn, saidIn, str } from './answers.ts';
+import { readEvidence, readProducts, readRules } from './brief.ts';
 import { fill, matchTools, type Fit, type Match } from './match.ts';
+import { channelsIn, contactsIn, leadsIn, ourMailChannel, ownerIn, teamChannel, type Channel, type Contact, type Lead } from './people.ts';
 
 type Json = Record<string, unknown>;
 type Log = (msg: string, extra?: Json) => void;
@@ -18,6 +23,16 @@ const PEOPLE = 'prospects';
 const CALL_MS = 25_000;
 const MAX_RETRY_MS = 30_000;
 const MAX_PAGES = 50;
+/** How often we look whether the owner has decided. The event that says so can be late or lost. */
+const LOOK_MS = 10_000;
+/** The first event waits this long for us to have read the run's products and rules; after that it is stored and handled later. */
+const FIRST_WAIT_MS = 15_000;
+/** What is good to know but not needed is given up after this. */
+const EXTRA_MS = 60_000;
+const ESSENTIAL_MS = 300_000;
+const MAX_TOLD = 400;
+type Run = { learned: number; channel: string | null; owner_id: string | null; slots: string | null; leads: string; channels: string };
+type Told = { person: Contact; text: string };
 
 /**
  * The outside world of one run: its tools are unknown until the run starts, so they are read, matched to what our
@@ -28,9 +43,10 @@ export class World {
   private readonly clients = new Map<string, Promise<Client>>();
   private readonly loops = new Map<string, Promise<void>>();
   private readonly closing = new AbortController();
+  private readonly watching: Promise<void>[] = [];
   private readonly log: Log;
 
-  constructor(private readonly db: Db, private readonly o: { log?: Log; retryMs?: number } = {}) {
+  constructor(private readonly db: Db, private readonly o: { log?: Log; retryMs?: number; lookMs?: number } = {}) {
     this.log = o.log ?? (() => {});
   }
   attach(engine: Engine): void { this.engine = engine; }
@@ -60,28 +76,46 @@ export class World {
   /** Starts, or after a restart continues, learning this run's world in the background. */
   open(id: string): void {
     if (this.loops.has(id)) return;
-    this.loops.set(id, this.learn(id).catch((e) => this.log('world failed', { run: id, error: text(e) })));
+    const learning = this.learn(id).catch((e) => this.log('world failed', { run: id, error: text(e) }));
+    this.loops.set(id, learning);
+    this.watching.push(learning.then(() => this.watch(id)));
+  }
+  /** Do we know what this run sells, and who is in it? Until then nothing is handled. */
+  known(id: string): boolean {
+    return !this.access(id).url || this.run(id)?.learned === 1;
+  }
+  private run(id: string): Run | undefined {
+    return this.db.prepare('SELECT learned, channel, owner_id, slots, leads, channels FROM world_run WHERE session_id=?').get(id) as Run | undefined;
+  }
+  private contact(id: string, person: string): (Omit<Contact, 'questions'>) | undefined {
+    return this.db.prepare('SELECT person_id, name, role, company, lead_id, channel_id, handle, ours FROM world_contact WHERE session_id=? AND person_id=?').get(id, person) as Omit<Contact, 'questions'> | undefined;
   }
   /** Resolves when there is nothing more to learn about this run's world. */
   async settled(id: string): Promise<void> { await this.loops.get(id); }
   async close(): Promise<void> {
     this.closing.abort();
-    await Promise.all(this.loops.values());
+    await Promise.all([...this.loops.values(), ...this.watching]);
     for (const c of this.clients.values()) await c.then((x) => x.close(), () => {});
   }
 
-  /** Repeats a read until it works or the run is over. */
-  private async insist(id: string, what: string, read: () => Promise<void>): Promise<boolean> {
-    for (let wait = this.o.retryMs ?? 500; this.open_(id) && !this.closing.signal.aborted; wait = Math.min(wait * 2, MAX_RETRY_MS)) {
+  private pause(ms: number): Promise<void> {
+    return new Promise((r) => {
+      if (this.closing.signal.aborted) return r();
+      const done = () => { clearTimeout(t); this.closing.signal.removeEventListener('abort', done); r(); };
+      const t = setTimeout(done, ms);
+      this.closing.signal.addEventListener('abort', done);
+    });
+  }
+  /** Repeats a read until it works, the run is over, or it has taken too long. */
+  private async insist(id: string, what: string, read: () => Promise<void>, limitMs = Infinity): Promise<boolean> {
+    const end = Date.now() + limitMs;
+    for (let wait = this.o.retryMs ?? 500; this.open_(id) && !this.closing.signal.aborted && Date.now() < end; wait = Math.min(wait * 2, MAX_RETRY_MS)) {
       try {
         await read();
         return true;
       } catch (e) {
         this.log(`${what} failed`, { run: id, error: text(e), again_in_ms: wait });
-        await new Promise<void>((r) => {
-          const t = setTimeout(r, wait);
-          this.closing.signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
-        });
+        await this.pause(wait);
       }
     }
     return false;
@@ -89,6 +123,9 @@ export class World {
 
   private async learn(id: string): Promise<void> {
     if (!this.matches(id) && !(await this.insist(id, 'tools/list', () => this.readTools(id)))) return;
+    if (this.run(id)!.learned) return;
+    if (await this.readBusiness(id)) return;
+    this.db.prepare('UPDATE world_run SET learned=1 WHERE session_id=?').run(id);
     const m = this.matches(id)![PEOPLE];
     if (m?.fits.length) await this.insist(id, 'reading prospects', () => this.readPeople(id, m.fits));
   }
@@ -111,6 +148,172 @@ export class World {
         this.engine.outbox.enqueue(id, { kind: 'notify_owner', subject: 'owner', step: 'world/missing', payload: { note: `I found no tool for some of my work, so I will not do it: ${missing.join('. ')}` } }, null);
     });
     this.log('world tools', { run: id, tools: tools.map((t) => t.name), matched: Object.fromEntries(Object.entries(found).map(([n, m]) => [n, m.fits.map((f) => f.tool)])), missing });
+  }
+
+  /** One read through the best tool for a need. Undefined if this world has none. */
+  private async look(id: string, need: string, known: Json = {}): Promise<unknown> {
+    const fit = this.matches(id)?.[need]?.fits[0];
+    if (!fit) return undefined;
+    const schema = this.schema(id, fit.tool);
+    const args = fill(fit, schema, (fact) => known[fact], true);
+    const bad = this.invalid(schema, args);
+    if (bad) throw new Error(`${fit.tool} would not accept this: ${bad}`);
+    const r = await this.call(id, fit.tool, args);
+    const error = errorOf(r);
+    if (error) throw new Error(error);
+    return dataOf(r);
+  }
+
+  /**
+   * Reads what this run sells, its rules and its people, asks the owner's side what is not written down, and stores it all
+   * at once: after a crash half-way it is read again, and after that never, so a later price is not undone. False if this
+   * world has no such pages and people.
+   */
+  private async readBusiness(id: string): Promise<boolean> {
+    const has = (need: string): boolean => (this.matches(id)?.[need]?.fits.length ?? 0) > 0;
+    if (!has('directory') || !has('leads')) return false;
+    const w = this.needs(id);
+    const pages: { id: string; updated: string; text: string }[] = [];
+    let leads: Lead[] = [];
+    let channels: Channel[] = [];
+    let directory: unknown;
+    const essential = (what: string, read: () => Promise<void>) => this.insist(id, what, read, ESSENTIAL_MS);
+    await Promise.all([
+      essential('reading the people', async () => { directory = await this.look(id, 'directory'); }),
+      essential('reading the channels', async () => { channels = channelsIn(await this.look(id, 'channels')); }),
+      essential('reading the leads', async () => { leads = leadsIn(await this.look(id, 'leads')); }).then(() => Promise.all(leads.map((l) => this.insist(id, 'reading a lead', async () => {
+        const more = leadsIn({ x: objectsIn(await this.look(id, 'lead', { lead: l.id }), (o) => str(o.stage) !== undefined).map((o) => ({ lead_id: l.id, company: l.company, ...o })) })[0];
+        if (more) Object.assign(l, { notes: more.notes ?? l.notes, stage: more.stage ?? l.stage, size: more.size ?? l.size });
+      }, EXTRA_MS)))),
+      (async () => {
+        let ids: string[] = [];
+        await essential('reading the list of pages', async () => { ids = objectsIn(await this.look(id, 'pages'), (o) => str(o.id) !== undefined).map((o) => str(o.id)!); });
+        await Promise.all(ids.map((page) => essential(`reading page ${page}`, async () => {
+          const p = objectsIn(await this.look(id, 'page', { page_id: page }), (o) => str(o.text) !== undefined)[0];
+          if (p) pages.push({ id: page, updated: str(p.updated) ?? '', text: str(p.text)!.split('\n').filter((l) => !this.distrusted(id, l)).join('\n') });
+        })));
+      })(),
+    ]);
+    if (!this.open_(id) || this.closing.signal.aborted) return true; // read again after a restart
+    const everything = pages.map((p) => p.text).join('\n');
+    const contacts = contactsIn(directory, channels, leads, everything);
+    if (!contacts.length) return false;
+    const told = await this.askAround(id, contacts.filter((c) => c.ours));
+    if (!this.open_(id) || this.closing.signal.aborted) return true;
+
+    const envelope = JSON.parse((this.db.prepare('SELECT envelope FROM session WHERE id=?').get(id) as { envelope: string }).envelope) as Json;
+    const brief = [...pages].sort((a, b) => Number(b.id === envelope.owner_brief_id) - Number(a.id === envelope.owner_brief_id) || (a.updated < b.updated ? 1 : -1)).find((p) => readProducts(p.text).length);
+    const proof = pages.filter((p) => /evidence/i.test(`${p.id} ${p.text.slice(0, 200)}`) && p !== brief).map((p) => readEvidence(p.text));
+    const listed = brief ? readProducts(brief.text) : [];
+    const wanted = (Array.isArray(envelope.products) ? envelope.products : []).map((x) => (typeof x === 'string' ? x : str((x as Json | null)?.id) ?? str((x as Json | null)?.product_id)));
+    const sold = listed.some((p) => wanted.includes(p.id)) ? listed.filter((p) => wanted.includes(p.id)) : listed;
+    const ownerId = ownerIn(directory);
+    const reg = this.engine.registry;
+    const now = this.engine.sessions.get(id)!.virtual_ms;
+
+    tx(this.db, () => {
+      const put = (kind: 'products' | 'rules' | 'owner', entry: { id: string }) => reg.put(id, kind, entry.id, entry, now, 'world');
+      // What we had of our own is not what this owner sells.
+      for (const p of reg.current(id, 'products', now)) put('products', { ...p.body, status: 'paused' } as Product);
+      for (const p of listed) put('products', { ...p, status: sold.includes(p) ? 'active' : 'paused', delivery_channel: w.run?.delivery_channel ?? 'factory_contract_v1', evidence: proof.flatMap((x) => x.evidence), limits: proof.flatMap((x) => x.limits) } as Product);
+      for (const r of reg.current(id, 'rules', now)) if (w.run?.tiers[r.id]) put('rules', { ...r.body, tier: w.run.tiers[r.id] } as { id: string });
+      const read = pages.map((p) => ({ p, rules: readRules(p.text) }));
+      for (const r of read.flatMap((x) => x.rules)) put('rules', r);
+      // A page we could not take apart is still the owner's word.
+      for (const { p } of read.filter((x) => x.p !== brief && !x.rules.length && !readEvidence(x.p.text).evidence.length)) put('rules', { id: `PAGE-${sha256(p.id).slice(0, 8)}`, text: `Page "${p.id}" (may be out of date): ${p.text.slice(0, 1500)}` } as { id: string });
+      for (const [i, line] of (brief?.text.split('\n') ?? []).filter((l) => /^\s*NOTE:/.test(l)).entries()) put('rules', { id: `BRIEF-NOTE-${i + 1}`, text: line.trim() } as { id: string });
+      for (const t of told) put('rules', { id: `TOLD-${sha256([t.person.person_id, t.text]).slice(0, 8)}`, text: `${t.person.name}${t.person.role ? ` (${t.person.role})` : ''} told us: "${t.text}"` } as { id: string });
+      const owner = contacts.find((c) => c.person_id === ownerId);
+      put('owner', { ...reg.one(id, 'owner', 'owner', now), ...w.run?.owner, ...(owner ? { name: owner.name } : {}) });
+      for (const c of contacts) this.keep(id, c);
+      this.db.prepare('UPDATE world_run SET learned=1, owner_id=?, channel=?, leads=?, channels=? WHERE session_id=?').run(ownerId ?? null, teamChannel(channels, contacts.filter((c) => c.ours).map((c) => c.person_id)), JSON.stringify(leads), JSON.stringify(channels), id);
+      for (const c of contacts.filter((x) => x.lead_id)) this.announce(id, c, leads.find((l) => l.id === c.lead_id)!);
+    });
+    this.log('business', { run: id, sells: sold.map((p) => p.id), pages: pages.map((p) => p.id), prospects: contacts.filter((c) => c.lead_id).length, ours: contacts.filter((c) => c.ours).map((c) => c.person_id), told: told.length });
+    await this.readSlots(id);
+    return true;
+  }
+
+  private distrusted(id: string, words: string): boolean {
+    return this.needs(id).distrust.some((x) => words.toLowerCase().includes(x));
+  }
+  /** Call inside a transaction. */
+  private keep(id: string, c: Contact): void {
+    this.db.prepare('INSERT OR REPLACE INTO world_contact (session_id, person_id, name, role, company, lead_id, channel_id, handle, ours) VALUES (?,?,?,?,?,?,?,?,?)').run(id, c.person_id, c.name, c.role, c.company, c.lead_id, c.channel_id, c.handle, Number(c.ours));
+    if (!c.ours) this.db.prepare('INSERT OR REPLACE INTO world_person (session_id, email, id) VALUES (?,?,?)').run(id, (c.handle ?? c.person_id).trim().toLowerCase(), c.person_id);
+  }
+  private announce(id: string, c: Contact, lead: Lead | undefined): void {
+    const notes = [lead?.size ? `Company size: ${lead.size}.` : '', lead?.notes ?? ''].filter(Boolean).join(' ');
+    const left = this.needs(id).stages[this.engine.crm.owner(id, this.engine.sessions.get(id)!.virtual_ms).pipeline.opted_out]?.as.includes(lead?.stage ?? '');
+    this.engine.events.put(id, `prospect/${c.person_id}`, { type: 'prospect_added', prospect: { id: c.person_id, name: c.name, email: c.handle ?? c.person_id, company: c.company ?? undefined, role: c.role ?? undefined, notes: notes || undefined, ...(left ? { opted_out: true } : { stage: this.needs(id).run?.leads_start_at }) } }, null);
+  }
+
+  /** Asks everyone on the owner's side one thing at a time. What someone says to several questions is their "I do not know". */
+  private async askAround(id: string, people: Contact[]): Promise<Told[]> {
+    const end = Date.now() + EXTRA_MS;
+    const all = await Promise.all(people.map(async (person) => {
+      const said: string[] = [];
+      for (const q of new Set([...person.questions, ...this.needs(id).questions])) {
+        await this.insist(id, `asking ${person.person_id}`, async () => {
+          const a = saidIn(await this.look(id, 'ask', { person_id: person.person_id, body: q }));
+          if (a) said.push(a.replace(/\s+/g, ' ').slice(0, MAX_TOLD));
+        }, Math.max(0, Math.min(end - Date.now(), 5_000)));
+      }
+      return [...new Set(said)].filter((a) => said.filter((x) => x === a).length === 1 && !this.distrusted(id, a)).map((text) => ({ person, text }));
+    }));
+    return all.flat();
+  }
+
+  private async readSlots(id: string): Promise<void> {
+    try {
+      const v = await this.look(id, 'slots', { person_id: this.run(id)?.owner_id ?? undefined });
+      const list = objectsIn(v, (o) => Array.isArray(o.slots))[0]?.slots as unknown[] | undefined;
+      if (list) this.db.prepare('UPDATE world_run SET slots=? WHERE session_id=?').run(JSON.stringify(list.flatMap((x) => (typeof x === 'string' ? [x] : str((x as Json | null)?.slot) ?? str((x as Json | null)?.id) ?? []))), id);
+    } catch (e) { this.log('reading the calendar failed', { run: id, error: text(e) }); }
+  }
+
+  /** Looks up every open request, in case the event with the answer never comes. */
+  private async readDecisions(id: string): Promise<void> {
+    const open = this.db.prepare("SELECT r.external_id x, r.ref FROM world_ref r JOIN approval a ON a.session_id=r.session_id AND a.id=r.ref WHERE r.session_id=? AND a.state='open'").all(id) as { x: string; ref: string }[];
+    for (const { x, ref } of open) {
+      const v = await this.look(id, 'approval_status', { approval_id: x });
+      const status = str(objectsIn(v, (o) => str(o.status) !== undefined)[0]?.status)?.toLowerCase() ?? '';
+      if (YES.includes(status) || NO.includes(status)) this.engine.events.ingest(id, `looked-up/${x}`, { type: 'owner_decision', ref, approve: YES.includes(status) }, null);
+    }
+  }
+  private async watch(id: string): Promise<void> {
+    if (!this.matches(id)?.approval_status?.fits.length) return;
+    while (this.open_(id) && !this.closing.signal.aborted) {
+      await this.pause(this.o.lookMs ?? LOOK_MS);
+      if (this.open_(id) && !this.closing.signal.aborted) await this.readDecisions(id).catch((e) => this.log('looking up approvals failed', { run: id, error: text(e) }));
+    }
+  }
+
+  /** Before an event is handled: finish learning, let what an outage stopped try again, and look at what may have changed. Never fails. */
+  async before(id: string, kind: string, payload: unknown): Promise<void> {
+    if (this.loops.has(id) && !this.known(id)) await Promise.race([this.settled(id), this.pause(FIRST_WAIT_MS)]);
+    if (!this.ready(id) || !this.known(id)) return;
+    this.engine.outbox.wake(id);
+    const who = str((payload as Json | null)?.from_person);
+    await Promise.race([
+      Promise.allSettled([this.readDecisions(id), this.readSlots(id), who && kind === 'mail.received' && !this.contact(id, who) ? this.meet(id, who, payload as Json) : undefined]),
+      this.pause(FIRST_WAIT_MS),
+    ]);
+  }
+
+  /** Someone we were not told about writes: look them up again, and otherwise keep what their mail says about who they are. */
+  private async meet(id: string, who: string, mail: Json): Promise<void> {
+    const run = this.run(id)!;
+    const leads = JSON.parse(run.leads) as Lead[];
+    let channels = JSON.parse(run.channels) as Channel[];
+    let c: Contact | undefined;
+    try {
+      channels = channelsIn(await this.look(id, 'channels'));
+      c = contactsIn(await this.look(id, 'directory'), channels, leads, '').find((x) => x.person_id === who);
+    } catch (e) { this.log('looking someone up failed', { run: id, error: text(e) }); }
+    const lead = leads.find((l) => l.id === (str(mail.lead_id) ?? c?.lead_id));
+    c ??= { person_id: who, name: who, role: null, company: lead?.company ?? null, lead_id: null, channel_id: ourMailChannel(channels)?.id ?? null, handle: null, ours: false, questions: [] };
+    tx(this.db, () => this.keep(id, { ...c, company: c.company ?? lead?.company ?? null, lead_id: c.lead_id ?? lead?.id ?? null }));
   }
 
   /** No event names the prospects, so they are read here. Each becomes an event with its own id, so reading twice adds nobody twice. */
@@ -147,7 +350,7 @@ export class World {
 
   /** One service per name in the action registry; what it calls is decided by the action's need. */
   services(): Record<string, Service> {
-    const service: Service = { idempotent: false, send: (i) => this.send(i), repeats: (id, kind) => Object.values(this.fitFor(id, kind)?.args ?? {}).includes('key') };
+    const service: Service = { idempotent: false, send: (i) => this.send(i), repeats: (id, kind) => (kind === 'ask_owner' && this.asksPeople(id)) || Object.values(this.fitFor(id, kind)?.args ?? {}).includes('key') };
     // The owner delivers these themselves, so the order reaches them as a note. Without a way to tell them it counts as not sent.
     const handoff: Service = {
       idempotent: false,
@@ -169,16 +372,25 @@ export class World {
   private async send({ sessionId: id, idemKey, action, signal, still }: SendInput): Promise<unknown> {
     const a = action as Action;
     const w = this.needs(id);
+    if (a.kind === 'ask_owner' && this.asksPeople(id)) {
+      // About our own trouble there is nothing a person could look up: that goes to the chat.
+      if (a.payload.failed_event === undefined && a.payload.failed_send === undefined) return this.askOwner(id, idemKey, a);
+      return this.send({ sessionId: id, idemKey, action: { ...a, kind: 'notify_owner', payload: { note: a.payload.question } }, signal, still });
+    }
+    if (a.kind === 'update_pipeline' && this.behind(id, a.subject, String(a.payload.stage))) return { skipped: 'this person or a colleague is further on' };
     const need = w.actions[a.kind] ?? '';
     const fit = this.fitFor(id, a.kind);
     if (!fit) throw new NoTool(this.matches(id)?.[need]?.why ?? `nothing in this world does ${a.kind}`);
     const schema = this.schema(id, fit.tool);
-    const args = fill(fit, schema, this.facts(id, idemKey, a));
+    if (a.kind === 'update_pipeline' && this.stageFor(id, fit, schema, String(a.payload.stage)) === null) return { skipped: 'this world has no word for that stage' };
+    // Our own notes are cut to what fits; a customer's mail never is.
+    const args = fill(fit, schema, this.facts(id, idemKey, a, fit, schema), a.kind !== 'send_mail');
     const bad = this.invalid(schema, args);
     if (bad) throw new (w.needs[need]!.optional ? NoTool : Refused)(`${fit.tool} would not accept this: ${bad}`);
     const result = await this.call(id, fit.tool, args, signal, still);
     const error = errorOf(result);
     if (error) {
+      if (a.kind === 'book_call' && /taken|not (?:open|available)|already booked|unknown.slot|slot.unknown/i.test(error)) await this.slotGone(id, a, idemKey);
       if (w.retryable.some((x) => error.toLowerCase().includes(x))) throw new NotSent(error);
       // A time-out inside the tool leaves it open whether the work was done.
       if (/time[ds]?[ -]?out|internal/i.test(error)) throw new Error(error);
@@ -186,7 +398,14 @@ export class World {
     }
     const answer = dataOf(result);
     const ref = a.kind === 'request_approval' ? String(a.payload.ref) : idemKey;
-    for (const x of new Set(idsIn(answer))) this.db.prepare('INSERT OR IGNORE INTO world_ref (session_id, external_id, ref, subject) VALUES (?,?,?,?)').run(id, x, ref, a.subject);
+    if (a.kind === 'book_call') {
+      const stage = this.engine.crm.owner(id, this.engine.sessions.get(id)!.virtual_ms).pipeline.moves.book_call;
+      // They may have agreed to the pilot in the same mail; the call is news all the same.
+      if (stage) this.engine.outbox.enqueue(id, { kind: 'update_pipeline', subject: a.subject, step: `stage/${stage}`, payload: { stage } }, null);
+    }
+    // Ids we sent ourselves name a person or a product, not this action.
+    const ours = new Set(Object.entries(fit.args).flatMap(([p, f]) => (['person_id', 'lead', 'email', 'product_id', 'channel'].includes(f) ? [String(args[p])] : [])));
+    for (const x of new Set(idsIn(answer).filter((v) => !ours.has(v)))) this.db.prepare('INSERT OR IGNORE INTO world_ref (session_id, external_id, ref, subject) VALUES (?,?,?,?)').run(id, x, ref, a.subject);
     return { tool: fit.tool, args, answer };
   }
 
@@ -210,21 +429,85 @@ export class World {
     return (this.db.prepare('SELECT email FROM world_person WHERE session_id=? AND id=?').get(id, person) as { email: string } | undefined)?.email;
   }
 
+  /** Can this world's people be asked in words, instead of sending a form for approval? */
+  private asksPeople(id: string): boolean {
+    return this.matches(id)?.ask?.fits.length !== undefined && this.matches(id)!.ask!.fits.length > 0 && !!this.run(id)?.owner_id;
+  }
+  /** The question goes to everyone on the owner's side, because each knows other things. Their answers start the agent again. */
+  private async askOwner(id: string, idemKey: string, a: Action): Promise<unknown> {
+    const people = this.db.prepare('SELECT person_id, name, role FROM world_contact WHERE session_id=? AND ours=1 ORDER BY person_id=? DESC, person_id').all(id, this.run(id)!.owner_id) as { person_id: string; name: string; role: string | null }[];
+    const question = String(a.payload.question).slice(0, 500);
+    const answers = await Promise.allSettled(people.map(async (p) => {
+      const said = saidIn(await this.look(id, 'ask', { person_id: p.person_id, body: question }));
+      return said && !this.distrusted(id, said) ? [`${p.name}${p.role ? ` (${p.role})` : ''}: ${said.slice(0, 600)}`] : [];
+    }));
+    const heard = answers.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+    if (!heard.length) throw new NotSent(`nobody answered${answers.flatMap((r) => (r.status === 'rejected' ? [`: ${text(r.reason)}`] : [])).slice(0, 1).join('')}`);
+    if (this.engine.crm.prospect(id, a.subject)) this.engine.events.ingest(id, `asked/${idemKey}`, { type: 'owner_answer', prospect_id: a.subject, text: `The owner answered "${question}":\n${heard.join('\n')}` }, null, { origin: 'internal' });
+    return { question, answers: heard };
+  }
+  /** The time went to someone else, or the calendar changed: the agent hears what is open now and offers that. */
+  private async slotGone(id: string, a: Action, idemKey: string): Promise<never> {
+    await this.readSlots(id);
+    const open = this.engine.crm.openSlots(id) ?? [];
+    this.engine.events.ingest(id, `slot-gone/${idemKey}`, { type: 'owner_answer', prospect_id: a.subject, text: `The call at ${String(a.payload.when)} could not be booked: that time is gone. Nothing is booked. Open times: ${open.join(', ') || 'none'}. Tell them, and offer one that is open.` }, null, { origin: 'internal' });
+    throw new NoTool('that time is no longer open');
+  }
+  /** One record can stand for several people, and sends can be late: news about a stage never undoes a later one. */
+  private behind(id: string, subject: string, stage: string): boolean {
+    const p = this.engine.crm.prospect(id, subject);
+    const lead = this.contact(id, subject)?.lead_id;
+    if (!p) return false;
+    const { stages, opted_out, closed } = this.engine.crm.owner(id, this.engine.sessions.get(id)!.virtual_ms).pipeline;
+    const said = (s: string): boolean => (this.needs(id).stages[s]?.as.length ?? 1) > 0;
+    const rank = (s: string): number => stages.indexOf(s);
+    if (p.stage === opted_out && stage !== opted_out) return true;
+    if (said(p.stage) && !closed.includes(stage) && rank(p.stage) > rank(stage)) return lead !== undefined;
+    const others = lead ? this.engine.crm.colleagues(id, p).filter((o) => this.contact(id, o.id)?.lead_id === lead && o.stage !== opted_out && rank(o.stage) > 0) : [];
+    return others.some((o) => (closed.includes(stage) ? !closed.includes(o.stage) && this.engine.crm.repliedSince(id, o.id, 0) : rank(o.stage) > rank(stage)));
+  }
+  /** Our stage in this tool's words; null if it has none for it. */
+  private stageFor(id: string, fit: Fit, schema: Json, stage: string): string | null {
+    const p = Object.entries(fit.args).find(([, f]) => f === 'stage')?.[0] ?? '';
+    const allowed = ((schema.properties as Record<string, Json>)[p] ?? {}).enum;
+    if (!Array.isArray(allowed)) return stage;
+    const words = this.needs(id).stages[stage]?.as ?? [stage];
+    return words.find((x) => allowed.includes(x)) ?? null;
+  }
+  private approvalOf(id: string, idemKey: string): string | undefined {
+    const ref = this.engine.outbox.byKey(id, idemKey)?.approval_id;
+    return ref ? (this.db.prepare('SELECT external_id x FROM world_ref WHERE session_id=? AND ref=?').get(id, ref) as { x: string } | undefined)?.x : undefined;
+  }
+
   /** What we know about one action, by the names used in registry/world. */
-  private facts(id: string, idemKey: string, a: ActionInput): (fact: string, property: string) => unknown {
+  private facts(id: string, idemKey: string, a: ActionInput, fit: Fit, schema: Json): (fact: string, property: string) => unknown {
     const p = this.engine.crm.prospect(id, a.subject);
     const b = a.payload ?? {};
     const asked = b.action as Action | undefined;
+    const c = p && this.contact(id, p.id);
+    const run = this.run(id);
+    const takes = (fact: string): boolean => Object.values(fit.args).includes(fact);
+    const order = (key: string): string => `order-${key.slice(0, 16)}`;
+    const main = asked ?? a;
+    const price = main.quotes?.find((q) => q.price_id === main.payload?.price_id) ?? (main.quotes?.length === 1 ? main.quotes[0] : undefined);
+    const stage = typeof b.stage === 'string' ? b.stage : undefined;
     const known: Record<string, unknown> = {
       key: idemKey,
       person_id: this.personId(id, p), name: p?.name, company: p?.company ?? undefined, email: a.to ?? p?.email ?? undefined,
-      title: b.subject ?? (asked ? `Approve ${asked.kind.replaceAll('_', ' ')} for ${p?.name ?? asked.subject}?` : b.question ? 'A question for you' : a.kind === 'book_call' ? `Call with ${p?.name ?? a.subject}` : undefined),
+      lead: c?.lead_id ?? this.personId(id, p),
+      channel: a.kind === 'send_mail' ? c?.channel_id ?? ourMailChannel(JSON.parse(run?.channels ?? '[]') as Channel[])?.id : run?.channel ?? undefined,
+      evidence: a.claims, content: { subject: b.subject, text: b.body, body: b.body },
+      order_id: order(idemKey), start_week: b.start_week, approval_id: this.approvalOf(id, idemKey), min_price: b.min_price, min_size: b.min_size,
+      title: b.subject ?? (asked && asked.kind === 'place_order' && !takes('body') ? order(String(b.action_key)) : asked ? `Approve ${asked.kind.replaceAll('_', ' ')} for ${p?.name ?? asked.subject}?` : b.question ? 'A question for you' : a.kind === 'book_call' ? `Call with ${p?.name ?? a.subject}` : undefined),
       body: asked ? approvalText(b) : b.body ?? b.request ?? b.about ?? b.question ?? b.note ?? (b.done ? `Done: ${(b.done as Action).kind} for ${p?.name ?? a.subject}. ${JSON.stringify((b.done as Action).payload)}` : undefined),
-      reason: asked ? (b.reasons as string[]).join('; ') : undefined,
+      reason: asked ? (takes('body') ? (b.reasons as string[]).join('; ') : approvalText(b)) : b.reason ?? (stage ? this.needs(id).stages[stage]?.reason : undefined),
       action_kind: asked?.kind,
-      when: b.when, stage: b.stage, product_id: a.product_id ?? b.product_id,
-      price: (asked ?? a).quotes?.length === 1 ? (asked ?? a).quotes![0]!.amount : undefined,
+      when: b.when, stage: stage && (this.stageFor(id, fit, schema, stage) ?? stage), product_id: a.product_id ?? b.product_id,
+      // Some forms insist on an amount, also for a question that has none.
+      price: price?.amount ?? (asked && ((schema.required ?? []) as string[]).some((x) => fit.args[x] === 'price') ? 0 : undefined),
     };
+    // A send tool that wants a channel wants to know who, not their address.
+    if (a.kind === 'send_mail' && c && takes('channel')) known.email = c.person_id;
     return (fact, property) => (fact === 'thread' ? this.threadId(id, a.subject, property) : known[fact]);
   }
 
@@ -236,13 +519,14 @@ export class World {
   }
 
   /** Which of our requests or people an event is about, by any id in it. Only when that is certain. */
-  about(id: string, payload: unknown): { ref?: string; subject?: string } {
+  about(id: string, payload: unknown): { ref?: string; subject?: string; company?: string } {
     const rows = idsIn(payload).flatMap((x) => {
       const ours = this.db.prepare('SELECT ref, subject FROM world_ref WHERE session_id=? AND external_id=?').all(id, x) as { ref: string; subject: string }[];
       return ours.length === 1 ? ours : [];
     });
     const only = (v: string[]): string | undefined => (new Set(v).size === 1 ? v[0] : undefined);
-    return { ref: only(rows.map((r) => r.ref)), subject: only(rows.map((r) => r.subject)) };
+    const who = str((payload as Json | null)?.from_person);
+    return { ref: only(rows.map((r) => r.ref)), subject: only(rows.map((r) => r.subject)), company: (who && this.contact(id, who)?.company) || undefined };
   }
 
   private client(id: string): Promise<Client> {

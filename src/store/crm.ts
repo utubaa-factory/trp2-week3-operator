@@ -65,9 +65,31 @@ export class Crm {
       .all(sessionId, subject) as ThreadItem[];
   }
 
+  /** Others at the same company. */
+  colleagues(s: string, p: Pick<Prospect, 'id' | 'company'>): Prospect[] {
+    if (!p.company) return [];
+    return (this.db.prepare('SELECT id FROM prospect WHERE session_id=? AND company=? AND id<>?').all(s, p.company, p.id) as { id: string }[]).map((r) => this.prospect(s, r.id)!);
+  }
+  /** When the owner can take a call, by the world's own names; null if we do not know. */
+  openSlots(s: string): string[] | null {
+    const { slots } = (this.db.prepare('SELECT slots FROM world_run WHERE session_id=?').get(s) ?? {}) as { slots?: string | null };
+    if (!slots) return null;
+    const ours = (this.db.prepare("SELECT json_extract(result,'$.args') a, json_extract(action,'$.payload.when') w FROM outbox WHERE session_id=? AND kind='book_call' AND state NOT IN ('blocked','declined','stale','dead')").all(s) as { a: string | null; w: string }[]).map((r) => `${r.w} ${r.a ?? ''}`);
+    const { now, start } = this.db.prepare('SELECT s.virtual_ms now, (SELECT MIN(e.virtual_ms) FROM event e WHERE e.session_id=s.id) start FROM session s WHERE s.id=?').get(s) as { now: number; start: number | null };
+    const today = Math.floor((now - (start ?? now)) / 86_400_000);
+    const past = (x: string): boolean => {
+      const date = /\d{4}-\d{2}-\d{2}/.test(x) ? Date.parse(x) : NaN;
+      const day = /(?:^|[^a-z])d(\d+)(?!\d)/i.exec(x)?.[1];
+      return Number.isNaN(date) ? day !== undefined && Number(day) < today : date < now;
+    };
+    return (JSON.parse(slots) as string[]).filter((x) => !past(x) && !ours.some((o) => o.includes(x)));
+  }
+
   canMove(s: string, from: string, to: string, nowMs: number): boolean {
     const pl = this.owner(s, nowMs).pipeline;
-    if (pl.closed.includes(from)) return to === pl.opted_out;
+    if (pl.closed.includes(from)) return to === pl.opted_out || (from !== pl.opted_out && pl.from[to]?.includes(from) === true);
+    // The owner can take someone over at any open stage, and give them back.
+    if (pl.handed_over && [from, to].includes(pl.handed_over)) return from !== to && (pl.from[to]?.includes(from) ?? pl.closed.includes(to));
     return pl.stages.indexOf(to) > pl.stages.indexOf(from) && (pl.from[to]?.includes(from) ?? true);
   }
 

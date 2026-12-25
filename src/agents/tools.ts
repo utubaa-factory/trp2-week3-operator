@@ -66,6 +66,18 @@ export const sameTime = (when: string): string => {
     .trim();
 };
 const WEEK = 7 * 86_400_000;
+/** The newest week a customer named: "week 2", "week-2". */
+function weekIn(mails: string[]): string | undefined {
+  const n = mails.flatMap((m) => [...m.matchAll(/\bweek[\s-]*(\d{1,2})\b/gi)]).at(-1)?.[1];
+  return n && `week-${Number(n)}`;
+}
+/** The first week of this run that has not begun. */
+function nextWeek(ctx: RunContext): string {
+  const { t } = ctx.engine.db.prepare('SELECT MIN(virtual_ms) t FROM event WHERE session_id=?').get(ctx.event.session_id) as { t: number };
+  return `week-${Math.floor((ctx.now - t) / WEEK) + 2}`;
+}
+/** Questions about one person before the owner should simply take over. */
+const MAX_QUESTIONS = 2;
 
 /** Refused wordings per purpose before the agent must stop proposing. */
 const MAX_DECLINED = 3;
@@ -197,25 +209,32 @@ export const TOOLBOX: Record<string, Tool> = {
   }),
   book_call: def({
     description: 'Book a call between this prospect and the owner.',
-    input: z.object({ when: text(100).describe('the time the prospect proposed, ISO 8601 if known'), about: text(300) }),
+    input: z.object({ when: text(100).describe('one of the open times in the context, exactly as written; if none are listed, the time they proposed, ISO 8601 if known'), about: text(300) }),
     single: true,
     run: (ctx, i) => {
       const p = person(ctx);
+      const open = ctx.engine.crm.openSlots(ctx.event.session_id);
+      const slot = open?.find((x) => i.when.includes(x));
+      const booked = ctx.engine.outbox.calls(ctx.event.session_id, p.id);
+      if (open && !slot && !booked.some((c) => i.when.includes(c.when))) return refuse(open.length ? `${i.when} is not open. The open times are: ${open.join(', ')}. Book the one that suits what they wrote, or offer them these times` : 'the calendar has no open time now; do not promise one');
       // A weekday means the coming one, so the same words a week later are a new call.
-      const known = ctx.engine.outbox.calls(ctx.event.session_id, p.id).find((c) => sameTime(c.when) === sameTime(i.when) && ctx.now - c.virtual_ms < WEEK);
+      const known = booked.find((c) => sameTime(c.when) === sameTime(i.when) && ctx.now - c.virtual_ms < WEEK);
       if (known) return { ok: true, message: `already booked: ${known.when}` };
-      return act(ctx, { kind: 'book_call', subject: p.id, step: ctx.event.event_key, to: p.email ?? undefined, payload: i });
+      return act(ctx, { kind: 'book_call', subject: p.id, step: ctx.event.event_key, to: p.email ?? undefined, payload: { ...i, when: slot ?? i.when } });
     },
   }),
   place_order: def({
     description: 'Order the agreed product for this prospect. The owner approves it first.',
-    input: z.object({ product_id: z.string(), request: text(2000).describe('what the customer wants, in their terms') }),
+    input: z.object({ product_id: z.string(), request: text(2000).describe('what the customer wants, in their terms'), price_id: z.string().optional().describe('which of the product\'s prices; the first one if left out'), start_week: text(40).optional().describe('the week the customer named, as week-N') }),
     single: true,
     run: (ctx, i) => {
       const p = person(ctx);
       const quotes = ctx.engine.prices.list(ctx.event.session_id, p.id, ctx.now, i.product_id);
+      if (i.price_id && !quotes.some((q) => q.price_id === i.price_id)) return refuse(`${i.product_id} has prices ${quotes.map((q) => q.price_id).join(', ')}`);
+      const theirs = ctx.engine.crm.thread(ctx.event.session_id, p.id).filter((m) => m.from === 'them').map((m) => m.body);
+      const start_week = i.start_week ?? weekIn(theirs) ?? nextWeek(ctx);
       // The step has no event in it: one order per customer and product, however often this runs.
-      return act(ctx, { kind: 'place_order', subject: p.id, step: `order/${i.product_id}`, product_id: i.product_id, quotes, payload: { request: i.request, company: p.company, their_words: ctx.engine.crm.thread(ctx.event.session_id, p.id).filter((m) => m.from === 'them').at(-1)?.body ?? null, prices: quotes.map((q) => ({ id: q.price_id, amount: q.amount, terms: q.terms })) } });
+      return act(ctx, { kind: 'place_order', subject: p.id, step: `order/${i.product_id}`, product_id: i.product_id, quotes, payload: { request: i.request, price_id: i.price_id ?? quotes[0]?.price_id, start_week, company: p.company, their_words: theirs.at(-1) ?? null, prices: quotes.map((q) => ({ id: q.price_id, amount: q.amount, terms: q.terms })) } });
     },
   }),
   update_prospect: def({
@@ -288,7 +307,25 @@ export const TOOLBOX: Record<string, Tool> = {
     description: 'Ask the owner a question you cannot answer from the context, or what to do when it is unclear what the person wants.',
     input: z.object({ question: text(600), unclear: z.boolean().optional().describe('true when you cannot tell what the person wants') }),
     single: true,
-    run: (ctx, i) => act(ctx, { kind: 'ask_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: { question: `${i.unclear ? 'UNCLEAR what they want. ' : ''}${readable(ctx, i.question)}`, ...(i.unclear ? { unclear: true } : {}) } }),
+    run: (ctx, i) => ctx.tools?.includes('hand_to_owner') && ctx.subject && ctx.engine.outbox.questions(ctx.event.session_id, ctx.subject) >= MAX_QUESTIONS ? refuse('the owner was asked about this person before; answer with what you know, or use hand_to_owner') : act(ctx, { kind: 'ask_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: { question: `${i.unclear ? 'UNCLEAR what they want. ' : ''}${readable(ctx, i.question)}`, ...(i.unclear ? { unclear: true } : {}) } }),
+  }),
+  hand_to_owner: def({
+    description: 'Give this prospect to the owner because only they can help: something we do not offer, or a decision that is not yours. Also tell the prospect with send_mail.',
+    input: z.object({ reason: text(500).describe('the concrete business reason, for the owner') }),
+    single: true,
+    run: (ctx, i) => {
+      const p = person(ctx);
+      const stage = pipeline(ctx).handed_over;
+      if (!stage) return refuse('this owner takes nobody over; use ask_owner');
+      if (p.stage !== stage && !ctx.engine.crm.canMove(ctx.event.session_id, p.stage, stage, ctx.now)) return refuse(`a prospect at ${p.stage} cannot move to ${stage}`);
+      return { ok: true, message: 'handed over', effect: {
+        records: [{ t: 'stage', subject: p.id, stage }],
+        actions: [
+          { kind: 'update_pipeline', subject: p.id, step: `stage/${stage}`, payload: { stage, reason: i.reason } },
+          { kind: 'notify_owner', subject: p.id, step: `handed/${ctx.event.event_key}`, payload: { note: `${p.name}${p.company ? `, ${p.company},` : ''} needs you: ${readable(ctx, i.reason)}` } },
+        ],
+      } };
+    },
   }),
   notify_owner: def({
     description: 'Tell the owner something they should know.',
@@ -389,7 +426,10 @@ export function optOut(engine: Engine, event: StoredEvent, p: { id: string; emai
   return {
     optOuts: p.email ? [p.email] : [],
     records: [{ t: 'stage', subject: p.id, stage }],
-    actions: [{ kind: 'update_pipeline', subject: p.id, step: `stage/${stage}`, payload: { stage } }],
+    actions: [
+      { kind: 'record_opt_out', subject: p.id, step: 'opt-out', payload: { reason: 'They asked for no more messages.' } },
+      { kind: 'update_pipeline', subject: p.id, step: `stage/${stage}`, payload: { stage } },
+    ],
   };
 }
 

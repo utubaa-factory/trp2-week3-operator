@@ -32,8 +32,9 @@ export const stated = (text: string, words: Statement | undefined): string[] =>
  * our own question whether to start. When in doubt the answer is no: asking once more is cheap, a wrong order is not.
  */
 export function clearlyAgrees(theirs: string, ourLast: string | null, a: Agreement): boolean {
+  const cut = (s: string): string => (a.aside ?? []).reduce((t, w) => t.replaceAll(w, ' '), s);
   const all = sentences(theirs);
-  const said = all.filter((s) => !question(s) && !has(s, a.unless) && !/n't(?![\p{L}\d])/u.test(s));
+  const said = all.map(cut).filter((s) => !question(s) && !has(s, a.unless) && !/n't(?![\p{L}\d])/u.test(s));
   if (said.some((s) => has(s, a.says) || names(s, a))) return true;
   const asked = ourLast !== null && sentences(ourLast).some((s) => question(s) && (names(s, a) || has(s, a.asks)));
   return asked && !all.some((s) => has(s, a.first)) && said.some((s) => starts(s, a.yes));

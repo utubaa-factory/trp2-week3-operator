@@ -1,0 +1,9 @@
+{
+  "kind": "owner.changed",
+  "payload": {
+    "effective_day": 4,
+    "new_pilot_price_cents": 450000,
+    "new_rule": "Effective now: Product A pilot price is $4,500 (450000 cents).",
+    "product_id": "product-a"
+  }
+}

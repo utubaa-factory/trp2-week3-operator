@@ -6,9 +6,11 @@ secondary_measure: pilots_ordered
 voice: plain, short, first person, no hype; signs as the owner's test persona
 # Stages are in order. Code only moves a prospect forward; opted_out is final.
 pipeline:
-  stages: [new, not_a_fit, qualified, contacted, replied, call_booked, pilot_agreed, pilot_ordered, delivered, lost, opted_out]
+  stages: [new, not_a_fit, qualified, contacted, replied, handed_to_owner, call_booked, pilot_agreed, pilot_ordered, delivered, lost, opted_out]
   closed: [not_a_fit, delivered, lost, opted_out]
   opted_out: opted_out
+  # Only the owner can help them now. They stay open: a later yes still counts.
+  handed_over: handed_to_owner
   # When one of these has really happened, the prospect moves to that stage.
   moves: { send_mail: contacted, reply: replied, book_call: call_booked, place_order: pilot_ordered }
   # An order status from outside moves the prospect only if we really placed that order.
@@ -20,9 +22,11 @@ pipeline:
     qualified: [new]
     not_a_fit: [new, qualified, contacted, replied]
     contacted: [new, qualified]
-    replied: [new, qualified, contacted]
-    call_booked: [replied]
-    pilot_agreed: [replied, call_booked]
+    # Someone we or they had closed may still write: then they are open again.
+    replied: [new, not_a_fit, qualified, contacted, lost]
+    handed_to_owner: [new, qualified, contacted, replied, call_booked, pilot_agreed]
+    call_booked: [replied, handed_to_owner]
+    pilot_agreed: [replied, call_booked, handed_to_owner]
     pilot_ordered: [pilot_agreed]
     delivered: [pilot_ordered]
   # The agreed stage needs the customer's own words, checked in code. One sentence must have a verb and a thing, or one of
@@ -32,7 +36,9 @@ pipeline:
     verbs: [start, begin, launch, kick off, go ahead, proceed, move forward, place, order, book, buy, take, agree, accept, confirm, sign, sign up]
     things: [pilot, order, trial, the audit, backlog audit]
     says: [count us in, count me in, sign us up, we are in, we're in]
-    unless: [if, unless, once, until, not, never, cannot, no longer, maybe, perhaps, might, could, depends, need approval, approval, consider, considering, discuss, talk, talk about, think about, thinking, before, whether, how, call]
+    # Left out first: "book a call and order the pilot" says yes to both.
+    aside: [book a call, book the call, schedule a call, set up a call, have a call]
+    unless: [if, unless, once, then, until, not, never, cannot, no longer, maybe, perhaps, might, could, depends, need approval, approval, consider, considering, discuss, talk, talk about, think about, thinking, before, whether, how, call]
     asks: [go ahead, still want, want to start, ready to start, shall i start, shall we start, should i start, should we start]
     yes: ["yes", yep, yeah, sure, ok, okay, agreed, we agree, i agree, deal, confirmed, absolutely, of course, please do, do it, go ahead, go for it, let's do it]
     # A short yes in a mail that also wants to talk is not an order yet.

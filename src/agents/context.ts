@@ -87,6 +87,8 @@ function lines(engine: Engine, sessionId: string, now: number, subject: string |
         ...c.map((m) => `m${m.id} We promised: ${m.body}${m.due ? ` (due ${m.due})` : ''}`),
         ...(p ? engine.outbox.calls(sessionId, p.id) : []).map((x) => `${x.state === 'done' ? 'A call booked' : 'A call being booked'}: ${x.when}`),
       ];
+      const open = crm.openSlots(sessionId);
+      if (open) items.push(open.length ? `Open times for a call (day of this run, then the hour; give one exactly as written): ${open.join(', ')}` : 'No open times for a call.');
       return { fixed: true, items: items.length ? items : ['None.'] };
     }
     case 'thread': {

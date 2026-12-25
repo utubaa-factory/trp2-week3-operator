@@ -53,6 +53,19 @@ Found by asking what happens when a model's answer is cut off. `npm run evals:ba
 | An agent could save a fact and stop, and nobody noticed that the mail had no answer | The agent is asked for an outcome; without one the owner is asked. A tick puts forgotten mails back in line. | `test/bad-answers.test.ts` |
 | One huge mail made a prompt of about 150,000 tokens, more than a free model takes | The beginning and end are kept, and the cut is stated | `test/bad-answers.test.ts` |
 
+**The first practice run on Sim Hours**
+
+Our own market could not show these, because we had guessed what the outside world looks like. The run gave us its real tools and messages (`test/samples/world/`, `test/samples/*.real.json`); `test/real-world.ts` now behaves like it. How its write tools fail, and what an approval answer looks like, still follows their descriptions only.
+
+| What happened | What we changed | Kept fixed by |
+|---|---|---|
+| No customer heard from us: mail goes through a channel per person, which we did not know | People, channels, leads and pages are read before any event is handled | `test/market-week.test.ts` |
+| We would have sold our own products, not the ones of that run | Products, prices, evidence and rules come from the owner's pages. A price that is written two ways and differs is left out. | `test/market-week.test.ts` |
+| Nobody on the owner's side was asked anything | Each of them is asked one topic at a time, and the answers become rules for the run | `test/market-week.test.ts` |
+| An opt-out was kept by us but not recorded in the world | It is recorded there for that person | `test/market-week.test.ts` |
+
+Two rehearsals with real models against that copy then found four more: a lead ruled out by a guess, a first mail on top of an answer, a mail to someone whose opt-out had just arrived, and late news that undid an opt-out in the CRM. Each has a test in the same file.
+
 **In earlier single tries**
 
 | What happened | What we changed | Kept fixed by |

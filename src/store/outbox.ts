@@ -104,6 +104,11 @@ export class Outbox {
     return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='place_order' AND state IN ('done','sending','uncertain') AND json_extract(action,'$.subject')=?").get(sessionId, subject) !== undefined;
   }
 
+  /** How often an agent asked the owner about this person. */
+  questions(sessionId: string, subject: string): number {
+    return (this.db.prepare("SELECT COUNT(*) n FROM outbox WHERE session_id=? AND kind='ask_owner' AND json_extract(action,'$.subject')=? AND json_extract(action,'$.payload.failed_send') IS NULL AND json_extract(action,'$.payload.failed_event') IS NULL").get(sessionId, subject) as { n: number }).n;
+  }
+
   byKey(sessionId: string, idemKey: string): OutboxRow | undefined {
     return this.db.prepare('SELECT * FROM outbox WHERE session_id=? AND idem_key=?').get(sessionId, idemKey) as OutboxRow | undefined;
   }
@@ -173,7 +178,7 @@ export class Outbox {
    * The owner's answer to one request. It counts once, and only for the exact draft and rules that request showed.
    * 'old' means it changed nothing; if the action still needs an answer, a new request has gone out.
    */
-  decide(sessionId: string, approvalId: string, approve: boolean, by: Pick<StoredEvent, 'seq' | 'origin' | 'body'>): 'approved' | 'declined' | 'old' | 'late' {
+  decide(sessionId: string, approvalId: string, approve: boolean, by: Pick<StoredEvent, 'seq' | 'origin' | 'body'>): 'approved' | 'declined' | 'old' | 'late' | 'same' {
     // An answer counts only if the owner's own decision about this very request carried it.
     if (approve ? !gaveYes(by.origin, by.body, approvalId) : by.origin !== 'external' || by.body.type !== 'owner_decision') return 'old';
     const asked = this.approval(sessionId, approvalId);
@@ -186,6 +191,8 @@ export class Outbox {
       this.decline(row, a);
       return 'declined';
     }
+    // The same answer twice is not a second answer.
+    if (approve ? asked.state === 'approved' || asked.state === 'used' : asked.state === 'declined' || asked.state === 'withdrawn') return 'same';
     if (asked.state !== 'open') return 'old';
     const now = this.virtualNow(sessionId);
     if (row.state !== 'held' || row.action_hash !== asked.action_hash) {
@@ -331,6 +338,11 @@ export class Outbox {
       .prepare('UPDATE outbox SET state=?, next_at=?, error=? WHERE seq=?')
       .run(dead ? 'dead' : 'ready', now + backoff(this.retry, Math.max(1, row.attempts)), error, row.seq);
     return dead && row.result !== LEFT;
+  }
+
+  /** The world moved on: what failed because something was closed may work now, so it starts counting again. */
+  wake(sessionId: string): void {
+    this.db.prepare("UPDATE outbox SET next_at=0, attempts=0 WHERE session_id=? AND state='ready'").run(sessionId);
   }
 
   dead(seq: number, error: string): void {

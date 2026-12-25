@@ -32,7 +32,7 @@ export const Condition: z.ZodType<Condition> = z.lazy(() =>
 
 const Words = z.array(z.string().min(2)).min(1);
 /** Which words of a customer count as a clear yes. A sentence needs a verb and a thing, or one of `says`. */
-export const Agreement = z.object({ stage: z.string(), verbs: Words, things: Words, says: Words, unless: Words, asks: Words, yes: Words, first: Words }).strict();
+export const Agreement = z.object({ stage: z.string(), verbs: Words, things: Words, says: Words, unless: Words, asks: Words, yes: Words, first: Words, /** Left out before we look: "book a call and order the pilot" is about both. */ aside: Words.optional() }).strict();
 export type Agreement = z.infer<typeof Agreement>;
 
 /** Words that state something as a fact. `unless`: a sentence with one of these does not state it. */
@@ -54,6 +54,8 @@ export const Owner = z
         stages: z.array(z.string()).min(2),
         closed: z.array(z.string()),
         opted_out: z.string(),
+        /** Where someone goes whom only the owner can help. */
+        handed_over: z.string().optional(),
         moves: z.record(z.string()),
         order_status: z.record(z.string()),
         set_by_agents: z.array(z.string()),
@@ -62,12 +64,14 @@ export const Owner = z
         start_news: Statement.optional(),
       })
       .strict()
-      .refine((p) => [...p.closed, p.opted_out, p.agreement.stage, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
+      .refine((p) => [...p.closed, p.opted_out, ...(p.handed_over ? [p.handed_over] : []), p.agreement.stage, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
     attachment_news: Statement.optional(),
     promises: Statement.optional(),
     follow_up: z.object({ after_hours: z.array(z.number().positive()) }).strict(),
     forecasts: Forecasts.optional(),
     approvals: z.object({ valid_hours: z.number().positive() }).strict(),
+    /** May someone who agreed at an old price keep it, if the owner says yes? False: only prices in force. */
+    honor_old_quotes: z.boolean().default(true),
   })
   .strict();
 export type Owner = z.infer<typeof Owner>;
@@ -165,7 +169,14 @@ const Need = z
 export type Need = z.infer<typeof Need>;
 /** How to recognise the tools of a world we have not seen, and which need each action has. */
 export const WorldNeeds = z
-  .object({ id: Id, retryable: z.array(z.string()), needs: z.record(Need), actions: z.record(z.string()) })
+  .object({ id: Id, retryable: z.array(z.string()), needs: z.record(Need), actions: z.record(z.string()),
+    /** Our stages in the world's words, the best first, and the reason we give. */
+    stages: z.record(z.object({ as: z.array(z.string()), reason: z.string() }).strict()).default({}),
+    /** What the owner's own people are asked before any work. */
+    questions: z.array(z.string().max(500)).default([]),
+    distrust: z.array(z.string().min(3)).default([]),
+    /** What a world with its own products and people changes in our entries. */
+    run: z.object({ delivery_channel: z.string(), leads_start_at: z.string().optional(), owner: z.record(z.unknown()).default({}), tiers: z.record(Tier).default({}) }).strict().optional() })
   .strict()
   .refine((w) => Object.values(w.actions).every((n) => w.needs[n]), 'an action needs something that is not described');
 export type WorldNeeds = z.infer<typeof WorldNeeds>;

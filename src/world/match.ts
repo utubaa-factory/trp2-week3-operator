@@ -53,8 +53,9 @@ export function matchTools(w: WorldNeeds, tools: WorldTool[]): Record<string, Ma
   }));
 }
 
-/** The arguments of one call. Facts we lack are left out; the schema check then decides if that is allowed. */
-export function fill(fit: Fit, schema: Json, facts: (fact: string, property: string) => unknown): Json {
+const MONEY = ['price', 'min_price'];
+/** The arguments of one call. Facts we lack are left out; the schema check then decides if that is allowed. `trim` cuts texts to the length the tool takes. */
+export function fill(fit: Fit, schema: Json, facts: (fact: string, property: string) => unknown, trim = false): Json {
   const props = (schema.properties ?? {}) as Record<string, Json>;
   const out: Json = { ...fit.fixed };
   for (const [p, fact] of Object.entries(fit.args)) {
@@ -64,7 +65,11 @@ export function fill(fit: Fit, schema: Json, facts: (fact: string, property: str
     const v = fact === 'email' && /\bid\b/i.test(about) && !/mail|address/i.test(about) ? facts('person_id', p) : facts(fact, p);
     if (v === undefined || v === null) continue;
     const types = [s.type].flat();
-    out[p] = types.includes('array') && !types.includes('string') ? [v] : types.includes('object') && !types.includes('string') ? { text: v } : v;
+    if (Array.isArray(v) && v.length === 0) continue;
+    if (types.includes('array') && !types.includes('string')) out[p] = Array.isArray(v) ? v : [v];
+    else if (types.includes('object') && !types.includes('string')) out[p] = facts('content', p) ?? { text: v };
+    // We count in dollars; a tool may count in cents.
+    else out[p] = typeof v === 'number' && MONEY.includes(fact) && (/minor unit|\bcents?\b/i.test(about) || /cents$/i.test(p)) ? Math.round(v * 100) : trim && typeof v === 'string' && typeof s.maxLength === 'number' ? v.slice(0, s.maxLength) : v;
   }
   return out;
 }

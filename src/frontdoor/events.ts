@@ -10,8 +10,8 @@ export function virtualMs(v: unknown): number | null {
 }
 
 /**
- * ASSUMED: the contract names the kinds of event but not what their payloads hold. Every guess about a payload's field
- * names is in this file. What we cannot read is not guessed at: it goes to the lead agent whole, and mails wait for it.
+ * The contract names the kinds of event but not what their payloads hold. Mail, owner changes and ticks were seen in the
+ * practice run of 25 Dec 2026 (test/samples/*.real.json); the rest is still a guess. Every payload's field names are in this file. What we cannot read is not guessed at: it goes to the lead agent whole, and mails wait for it.
  */
 export const KINDS = ['tick', 'mail.received', 'approval.decided', 'owner.changed', 'call.updated', 'delivery.updated'];
 const NAMES = {
@@ -20,11 +20,11 @@ const NAMES = {
   ref: ['approval_id', 'request_id', 'ref', 'id'],
   decision: ['decision', 'approved', 'approve', 'status', 'outcome'],
   comment: ['comment', 'reason', 'note'],
-  change: ['text', 'message', 'change', 'body', 'summary'],
-  prospect: ['prospect_id', 'customer_id', 'contact_id', 'person_id'],
+  change: ['text', 'message', 'change', 'body', 'summary', 'new_rule', 'rule'],
+  prospect: ['from_person', 'prospect_id', 'customer_id', 'contact_id', 'person_id'],
 } as const;
-const YES = ['true', 'yes', 'approve', 'approved', 'accepted', 'granted'];
-const NO = ['false', 'no', 'decline', 'declined', 'refuse', 'refused', 'reject', 'rejected', 'denied'];
+export const YES = ['true', 'yes', 'approve', 'approved', 'accepted', 'granted'];
+export const NO = ['false', 'no', 'decline', 'declined', 'refuse', 'refused', 'reject', 'rejected', 'denied'];
 
 const word = (p: Input, names: readonly string[]): string | undefined => {
   for (const n of names) {
@@ -44,7 +44,7 @@ const address = (p: Input): string | undefined => {
 };
 
 /** What we already know: which request or person the ids in the payload belong to, and the address of a person's id. */
-export type Known = { ref?: string; subject?: string; email?: (id: string) => string | undefined };
+export type Known = { ref?: string; subject?: string; company?: string; email?: (id: string) => string | undefined };
 
 /** One delivered event as the team knows it, or null if there is nothing to do about it. Undefined fields are dropped when it is stored. */
 export function toEvent(kind: string, raw: unknown, known: Known = {}): Input | null {
@@ -54,8 +54,9 @@ export function toEvent(kind: string, raw: unknown, known: Known = {}): Input | 
   switch (kind) {
     case 'mail.received': {
       const who = address(payload) ?? word(payload, NAMES.prospect);
-      const from = who?.includes('@') ? who : who && known.email?.(who);
-      return from ? { type: 'mail_received', from, subject: word(payload, ['subject']), body: word(payload, NAMES.text) } : unknown;
+      // A person the world names but gives no address for is still someone we can answer.
+      const from = who?.includes('@') ? who : who && (known.email?.(who) ?? word(payload, ['from_person']));
+      return from ? { type: 'mail_received', from, company: known.company, subject: word(payload, ['subject']), body: word(payload, NAMES.text) } : unknown;
     }
     case 'approval.decided': {
       const ref = known.ref ?? word(payload, NAMES.ref);
@@ -64,7 +65,7 @@ export function toEvent(kind: string, raw: unknown, known: Known = {}): Input | 
       return { type: 'owner_decision', ref, approve: YES.includes(said), comment: word(payload, NAMES.comment) };
     }
     case 'owner.changed':
-      return { type: 'owner_message', text: word(payload, NAMES.change) ?? JSON.stringify(raw ?? {}) };
+      return { type: 'owner_message', text: word(payload, NAMES.change) ?? JSON.stringify(raw ?? {}), ...settings(payload) };
     case 'delivery.updated': {
       const prospect_id = word(payload, NAMES.prospect) ?? known.subject;
       const status = word(payload, ['status', 'state']);
@@ -73,4 +74,14 @@ export function toEvent(kind: string, raw: unknown, known: Known = {}): Input | 
     default:
       return unknown;
   }
+}
+
+/** What an owner change states as data, not in words: "new_pilot_price_cents": 450000 is the pilot's new price, in dollars here. */
+function settings(p: Input): Input {
+  const prices = Object.entries(p).flatMap(([k, v]) => {
+    const m = /^(?:new_)?(.*?)_?price(_cents)?$/.exec(k);
+    return m && typeof v === 'number' && v > 0 ? [{ words: m[1]!.replaceAll('_', ' ').trim(), amount: m[2] ? v / 100 : v }] : [];
+  });
+  const size = Object.entries(p).find(([k, v]) => /company_size/.test(k) && typeof v === 'number')?.[1];
+  return prices.length || size !== undefined ? { product_id: word(p, ['product_id']), prices, min_size: size } : {};
 }

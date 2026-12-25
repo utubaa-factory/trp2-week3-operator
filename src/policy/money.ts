@@ -27,7 +27,7 @@ export function moneyIn(text: string, evidence = ''): Money[] {
       const [hit, before, digits, k, after] = m;
       const rest = s.slice(m.index + hit.length);
       const lead = s.slice(0, m.index);
-      const value = Number(digits!.replaceAll(',', '')) * (k ? 1000 : 1);
+      const value = (Number(digits!.replaceAll(',', '')) * (k ? 1000 : 1)) / (/cents/i.test(after ?? '') ? 100 : 1);
       const money = { text: hit.trim(), amount: value };
       if (before || after || k) { found.push(money); continue; }
       if (/^\s*(?:%|percent\b)/i.test(rest)) { if (topic) found.push({ text: `${hit}%`, amount: null }); continue; }
