@@ -21,6 +21,22 @@ export const TOOLS = {
 } as const;
 export type ToolName = keyof typeof TOOLS;
 
+export const DELIVER_STATUS = z.enum(['handled', 'deferred', 'ignored', 'accepted']);
+export const SESSION_STATE = z.enum(['working', 'idle', 'stopped', 'restarting']);
+type DeliverStatus = z.infer<typeof DELIVER_STATUS>;
+/** What the contract lets each tool return. No reply leaves without passing this. */
+const REPLIES = {
+  describe: z.object({ contract: z.literal('operator'), contract_version: z.literal('1'), name: z.string(), version: z.string(), repo_url: z.string().optional(), models: z.unknown(), products: z.unknown(), capabilities: z.unknown() }).strict(),
+  start_session: z.object({ accepted: z.boolean(), message: z.string().optional() }).strict(),
+  deliver: z.object({ event_id: z.string().min(1), status: DELIVER_STATUS, ack: z.unknown(), summary: z.string().max(2000).optional(), usage: z.unknown() }).strict(),
+  status: z.object({ state: SESSION_STATE, in_flight: z.array(z.unknown()).optional(), memory_version: z.unknown() }).strict(),
+  stop: z.object({ stopped: z.boolean(), open_actions: z.number().int().min(0).optional() }).strict(),
+} as const;
+export function checkReply(tool: ToolName, reply: unknown): Answer {
+  REPLIES[tool].parse(reply);
+  return reply as Answer;
+}
+
 type Input = Record<string, unknown>;
 type Answer = Record<string, unknown>;
 export type FrontDoorOptions = {
@@ -35,6 +51,10 @@ export type FrontDoorOptions = {
   before?: (runId: string, kind: string, payload: unknown) => Promise<void>;
   /** The address of a person the world names by its own id. */
   emailOf?: (runId: string, person: string) => string | undefined;
+  /** True while this process is going down, or has come back and does not know its run again yet. */
+  restarting?: () => boolean;
+  /** Called with an error that would have cost an event its answer. */
+  onError?: (message: string, eventId: string) => void;
   /** Never saved, wherever they turn up. The run's world token is added to these. */
   secrets?: string[];
 };
@@ -72,12 +92,35 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
 
   const newestAction = (): number => (engine.db.prepare('SELECT COALESCE(MAX(seq),0) n FROM outbox').get() as { n: number }).n;
   /** What came of a call, in counts only: no names and no mail text. */
-  const summary = (s: Session, after: number, handled: boolean): string => {
+  const summary = (s: Session, after: number, status: DeliverStatus): string => {
     const rows = engine.db.prepare('SELECT kind, state, COUNT(*) n FROM outbox WHERE session_id=? AND seq>? GROUP BY kind, state ORDER BY kind, state').all(s.id, after) as { kind: string; state: string; n: number }[];
-    return `${handled ? 'Handled' : 'Stored, still working on it'}. ${rows.length ? `Actions: ${rows.map((r) => `${r.kind} ${r.state} ${r.n}`).join(', ')}.` : 'No new actions.'}`.slice(0, 2000);
+    return `${{ handled: 'Handled', accepted: 'Stored, still working on it', deferred: 'Stored, but not all of it could be done', ignored: 'Not stored' }[status]}. ${rows.length ? `Actions: ${rows.map((r) => `${r.kind} ${r.state} ${r.n}`).join(', ')}.` : 'No new actions.'}`.slice(0, 2000);
   };
 
-  return {
+  const take = async (id: string, newest: Session | undefined, i: Input): Promise<Answer> => {
+    save(newest, i);
+    const first = newest && sessions.answer(newest.id, 'deliver', id);
+    if (first) return first;
+    const s = running();
+    if (!s) return { event_id: id, status: 'ignored', summary: 'No run is open.' };
+    if (!KINDS.includes(String(i.kind))) return sessions.remember(s.id, 'deliver', id, { event_id: id, status: 'ignored', summary: 'This kind of event is not in the contract.' });
+    const at = virtualMs(i.virtual_now);
+    const end = Date.now() + (o.waitMs ?? 50_000);
+    const before = newestAction();
+    const lastEvent = events.newest();
+    engine.sessions.advance(s.id, at);
+    await engine.receive(async () => {
+      await o.before?.(s.id, String(i.kind), i.payload);
+      if (i.kind === 'tick') return engine.tick(s.id, at);
+      const body = toEvent(String(i.kind), i.payload, { ...o.about?.(s.id, i.payload), email: (x) => o.emailOf?.(s.id, x) })!;
+      events.ingest(s.id, id, body, at, { hold: holdFor(body) });
+    });
+    await until(() => !engine.busy(s.id) || engine.waitingForWorld(s.id), end - Date.now());
+    const status: DeliverStatus = engine.busy(s.id) ? 'accepted' : engine.fellShort(s.id, lastEvent, before) ? 'deferred' : 'handled';
+    return sessions.remember(s.id, 'deliver', id, { event_id: id, status, summary: summary(s, before, status) });
+  };
+
+  const tools: Record<ToolName, (i: Input) => Answer | Promise<Answer>> = {
     describe: () => ({ contract: 'operator', contract_version: '1', ...o.info }),
 
     start_session: (i) => {
@@ -95,30 +138,19 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
     deliver: async (i) => {
       const id = String(i.event_id);
       const newest = sessions.newest();
-      save(newest, i);
-      const first = newest && sessions.answer(newest.id, 'deliver', id);
-      if (first) return first;
-      const s = running();
-      if (!s) return { event_id: id, status: 'ignored', summary: 'No run is open.' };
-      if (!KINDS.includes(String(i.kind))) return sessions.remember(s.id, 'deliver', id, { event_id: id, status: 'ignored', summary: 'This kind of event is not in the contract.' });
-      const at = virtualMs(i.virtual_now);
-      const end = Date.now() + (o.waitMs ?? 50_000);
-      const before = newestAction();
-      engine.sessions.advance(s.id, at);
-      await engine.receive(async () => {
-        await o.before?.(s.id, String(i.kind), i.payload);
-        if (i.kind === 'tick') return engine.tick(s.id, at);
-        const body = toEvent(String(i.kind), i.payload, { ...o.about?.(s.id, i.payload), email: (x) => o.emailOf?.(s.id, x) })!;
-        events.ingest(s.id, id, body, at, { hold: holdFor(body) });
-      });
-      await until(() => !engine.busy(s.id) || engine.waitingForWorld(s.id), end - Date.now());
-      const handled = !engine.busy(s.id);
-      return sessions.remember(s.id, 'deliver', id, { event_id: id, status: handled ? 'handled' : 'accepted', summary: summary(s, before, handled) });
+      try {
+        return await take(id, newest, i);
+      } catch (e) {
+        o.onError?.(e instanceof Error ? e.message : String(e), id);
+        // Not kept as the answer: a repeat may go better. What is stored will be worked on, the rest will not.
+        const stored = newest !== undefined && events.has(newest.id, id);
+        return { event_id: id, status: stored ? 'accepted' : 'ignored', summary: stored ? 'Stored, still working on it.' : 'An error came before this event was stored. Deliver it again.' };
+      }
     },
 
     status: () => {
       const s = sessions.newest();
-      return { state: !s ? 'idle' : s.state === 'stopped' ? 'stopped' : engine.busy(s.id) ? 'working' : 'idle' };
+      return { state: s?.state === 'stopped' ? 'stopped' : o.restarting?.() ? 'restarting' : !s || engine.quiet(s.id) ? 'idle' : 'working' };
     },
 
     stop: async (i) => {
@@ -132,4 +164,5 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
       return sessions.remember(s.id, 'stop', id, { stopped: landed, open_actions: engine.openActions(s.id) });
     },
   };
+  return Object.fromEntries(Object.entries(tools).map(([name, run]) => [name, async (i: Input) => checkReply(name as ToolName, await run(i))])) as typeof tools;
 }

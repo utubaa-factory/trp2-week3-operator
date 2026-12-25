@@ -32,12 +32,14 @@ const world = new World(db, { log });
 const engine = new Engine(db, { seed: readSeed(env.REGISTRY_DIR), handler: team(model), services: world.services(), mayWrite: (id) => world.ready(id), mayHandle: (id) => world.known(id), log });
 world.attach(engine);
 engine.start();
+let goingDown = false;
 const current = engine.sessions.newest();
 if (current?.state === 'running') world.open(current.id);
-const server = createApp({ engine, secret: env.OPERATOR_SIGNING_SECRET, waitMs: env.DELIVER_WAIT_MS, onRun: (id) => world.open(id), before: (id, kind, payload) => world.before(id, kind, payload), about: (id, payload) => world.about(id, payload), emailOf: (id, person) => world.emailOf(id, person), secrets: [env.OPERATOR_SIGNING_SECRET], info: { name: env.AGENT_NAME, version: env.AGENT_VERSION }, log }).listen(env.PORT, () => log('listening', { port: env.PORT }));
+const server = createApp({ engine, restarting: () => goingDown || (current?.state === 'running' && !world.known(current.id)), onError: (error, event_id) => log('deliver failed', { event_id, error }), secret: env.OPERATOR_SIGNING_SECRET, waitMs: env.DELIVER_WAIT_MS, onRun: (id) => world.open(id), before: (id, kind, payload) => world.before(id, kind, payload), about: (id, payload) => world.about(id, payload), emailOf: (id, person) => world.emailOf(id, person), secrets: [env.OPERATOR_SIGNING_SECRET], info: { name: env.AGENT_NAME, version: env.AGENT_VERSION }, log }).listen(env.PORT, () => log('listening', { port: env.PORT }));
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.once(signal, () => {
+    goingDown = true;
     server.close();
     void Promise.all([engine.close(), world.close()]).then(() => {
       engine.db.close();

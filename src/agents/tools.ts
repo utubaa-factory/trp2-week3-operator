@@ -82,8 +82,18 @@ const MAX_QUESTIONS = 2;
 /** Refused wordings per purpose before the agent must stop proposing. */
 const MAX_DECLINED = 3;
 
+/** Does the last line hold nothing but a farewell and the name of the person we write to? */
+function signedAs(body: string, name: string): boolean {
+  const last = body.trimEnd().split('\n').at(-1)!.trim().replace(/^(?:[\p{L}]+ ){0,2}[\p{L}]+,\s*(?=\S)/u, '').replace(/[.!]+$/, '').toLowerCase();
+  return [name, name.split(/\s+/)[0]!].some((n) => n.toLowerCase() === last);
+}
+
+/** Mails end without a name, so a farewell at the end would introduce nobody. */
+const withoutFarewell = (body: string): string => body.replace(/\n\s*(?:(?:kind|best|warm) (?:regards|wishes)|best|regards|sincerely|cheers|yours(?: sincerely| truly)?),?\s*$/i, '').trimEnd() || body;
+
 /** Fills in prices and turns a draft into a mail, or says why it cannot be one. */
 function compose(ctx: RunContext, p: Prospect, i: { subject: string; body: string; product_id?: string; claims: string[] }, more: Partial<ActionInput> = {}): ActionInput | string {
+  i = { ...i, body: withoutFarewell(i.body) };
   if (!p.email) return 'no address is known for this prospect';
   const s = ctx.event.session_id;
   const prices = ctx.engine.prices.list(s, p.id, ctx.now, i.product_id);
@@ -92,6 +102,7 @@ function compose(ctx: RunContext, p: Prospect, i: { subject: string; body: strin
   if (quotes.length !== ids.length || /\{\{|\}\}/.test(i.subject + render(i.body, quotes))) return `placeholders must be one of ${prices.map((q) => `{{price:${q.price_id}}}`).join(', ')}, and only in the body`;
   const blank = /\[\p{L}[\p{L} '’_-]{1,40}\](?!\()/u.exec(`${i.subject}\n${i.body}`);
   if (blank) return `"${blank[0]}" is a blank nobody fills in; leave it out, and end the mail without a name`;
+  if (signedAs(i.body, p.name)) return 'this signs the mail with their own name; leave it out, and end the mail without a name';
   const typed = moneyIn(`${i.subject}\n${i.body}`).find((m) => prices.some((q) => q.amount === m.amount));
   if (typed) return `write the placeholder instead of "${typed.text}"`;
   const proven = ctx.engine.registry.current(s, 'products', ctx.now).filter((x) => x.body.status === 'active' && (!i.product_id || x.id === i.product_id)).flatMap((x) => x.body.evidence.map((e) => e.id));
@@ -195,7 +206,7 @@ export const TOOLBOX: Record<string, Tool> = {
       const offer = JSON.stringify(ctx.engine.registry.current(s, 'products', ctx.now).map((x) => x.body));
       const only = personal(`${i.subject}\n${i.body}`, { ...p, known: [p.notes ?? '', ...ctx.engine.crm.memory(s, p.id).map((m) => m.body)] }, offer);
       if (only) return refuse(`this wording is reused for other people, so it cannot contain ${only}`);
-      const words = { purpose: purposeOf(ctx.engine, ctx.event.session_id, p), subject: i.subject, body: i.body, product_id: i.product_id, claims: i.claims };
+      const words = { purpose: purposeOf(ctx.engine, ctx.event.session_id, p), subject: i.subject, body: withoutFarewell(i.body), product_id: i.product_id, claims: i.claims };
       const t: Template = { id: templateId(words), ...words };
       const declined = ctx.engine.templates.list(ctx.event.session_id, ctx.now).filter((x) => x.state === 'declined' && x.purpose === t.purpose);
       if (declined.some((x) => x.id === t.id)) return refuse('the owner declined exactly this wording');

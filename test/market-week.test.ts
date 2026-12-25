@@ -40,7 +40,8 @@ async function play(o: { answer?: (agent: string, trigger: string, context: stri
     },
   };
   const db = openDb(':memory:');
-  const world = new World(db, { retryMs: 20, lookMs: 50, questionsMs: o.questionsMs, firstWaitMs: o.firstWaitMs, askMs: o.askMs });
+  const logs: Record<string, unknown>[] = [];
+  const world = new World(db, { log: (msg, x) => { logs.push({ msg, ...x }); }, retryMs: 20, lookMs: 50, questionsMs: o.questionsMs, firstWaitMs: o.firstWaitMs, askMs: o.askMs });
   const engine = new Engine(db, { seed, handler: team(model), services: world.services(), mayWrite: (s) => world.ready(s), mayHandle: (s) => world.known(s), retry: { maxAttempts: 10, baseMs: 20, capMs: 50 } });
   world.attach(engine);
   engine.start(5);
@@ -58,7 +59,7 @@ async function play(o: { answer?: (agent: string, trigger: string, context: stri
   const decide = (id: string, status = 'approved') => { real.state.approvals[id]!.status = status; };
   const p1 = () => mail('p1-mail', 'p1_cto', 'Ready to book a call and order Product A pilot for week-2.');
   const orderRequest = () => Object.entries(real.state.approvals).find(([, a]) => String(a.subject).startsWith('order'))?.[0] ?? '';
-  return { w, tools: real.tools, ...real.state, state: real.state, engine, world, db, door, seen, learnedMs, deliver, mail, decide, p1, orderRequest, product: (id = 'product-a') => engine.registry.one('r1', 'products', id, Number.MAX_SAFE_INTEGER), rows: (sql: string) => db.prepare(sql).all().map((r) => ({ ...r })) as Record<string, unknown>[] };
+  return { w, logs, tools: real.tools, ...real.state, state: real.state, engine, world, db, door, seen, learnedMs, deliver, mail, decide, p1, orderRequest, product: (id = 'product-a') => engine.registry.one('r1', 'products', id, Number.MAX_SAFE_INTEGER), rows: (sql: string) => db.prepare(sql).all().map((r) => ({ ...r })) as Record<string, unknown>[] };
 }
 
 /** A business whose own rules ask for a yes. */
@@ -406,6 +407,57 @@ describe('what practice run 3 showed: the world does one call at a time', () => 
     const c = await play();
     await c.deliver('chg', 'owner.changed', { new_pilot_price_cents: 450000, new_rule: 'Product A pilot price is $4,500.', product_id: 'product-a' });
     expect(c.engine.registry.one('r1', 'rules', 'RULE-010', 1e15)).toMatchObject({ tier: 'act_and_tell' });
+  });
+});
+
+describe('what practice run 4 showed', () => {
+  it('a CRM that never takes the order stage still learns that the call is booked', async () => {
+    const c = await play({ before: (r) => { const t = r.tools.find((x) => x.name === 'crm_upsert_lead')!; const run = t.run; t.run = (a) => { if (a.stage === 'pilot_ordered') throw new Error('{"detail":"pilot_ordered requires submit_delivery_order","error":"invalid_stage_transition"}'); return run(a); }; } });
+    await c.p1();
+    await expect.poll(() => c.engine.busy('r1')).toBe(false);
+    expect(Object.values(c.orders)).toHaveLength(1);
+    expect(c.leads.p1!.stage).toBe('call_booked');
+  });
+  it('a stage the CRM set itself with the order is left alone', async () => {
+    const c = await play({ before: (r) => {
+      const t = r.tools.find((x) => x.name === 'crm_upsert_lead')!; const run = t.run; t.run = (a) => { if (a.stage === 'pilot_ordered') throw new Error('invalid_stage_transition'); return run(a); };
+      const o = r.tools.find((x) => x.name === 'crm_submit_delivery_order')!; const place = o.run; o.run = (a) => { r.state.leads[a.lead_id as string]!.stage = 'pilot_ordered'; return place(a); };
+    } });
+    await c.p1();
+    await expect.poll(() => c.engine.busy('r1')).toBe(false);
+    expect(c.leads.p1!.stage).toBe('pilot_ordered');
+    expect(c.w.of('crm_upsert_lead').filter((a) => a.stage === 'pilot_ordered')).toHaveLength(1);
+  });
+  it('a mail does not end in a farewell without a name', async () => {
+    const c = await play({ answer: (a) => (a === 'conversation' ? [handOver[0]!, ['send_mail', { subject: 'Your question', body: 'We do not offer an on-prem deployment.\n\nBest,', product_id: 'product-a' }]] : nothing) });
+    await c.mail('p3', 'p3_sec', 'Do you support air-gapped on-prem?');
+    expect(c.sends.map((s) => s.payload.text)).toEqual(['We do not offer an on-prem deployment.']);
+  });
+  it.each(['Best,\n{{name}}', 'Kind regards, {{name}}', '{{name}}'])('a mail is never signed with the name of the person it goes to: %s', async (end) => {
+    const body = `Hello {{name}}, may I show you how we check every change?\n\n${end}`;
+    const c = await play({ answer: (a) => (a === 'outreach' ? [['propose_template', { subject: 'Verified changes', body, product_id: 'product-a' }]] : nothing) });
+    await expect.poll(() => c.engine.busy('r1')).toBe(false);
+    expect(c.sends).toEqual([]);
+    expect(JSON.stringify(c.rows('SELECT tool_results FROM step'))).toContain('signs the mail with their own name');
+  });
+});
+
+describe('CRM stages come from the tool of the run', () => {
+  it('a stage its schema does not list is logged and not sent', async () => {
+    const c = await play({ before: (r) => { const t = r.tools.find((x) => x.name === 'crm_upsert_lead')!; (t.inputSchema.properties.stage as { enum: string[] }).enum = ['new', 'qualified', 'call_booked']; } });
+    await c.mail('p2', 'p2_ops', 'Please opt me out permanently.');
+    expect(c.w.of('crm_upsert_lead').map((a) => a.stage)).not.toContain('opted_out');
+    expect(c.logs).toContainEqual(expect.objectContaining({ msg: 'stage not sent', stage: 'opted_out', allowed: ['new', 'qualified', 'call_booked'] }));
+  });
+  it('every word we have for a stage is one the real tool takes', () => {
+    const tools = JSON.parse(readFileSync(join(import.meta.dirname, 'samples', 'world', 'tools.json'), 'utf8')) as { name: string; input_schema: { properties: { stage: { enum: string[] } } } }[];
+    const allowed = tools.find((t) => t.name === 'crm_upsert_lead')!.input_schema.properties.stage.enum;
+    const ours = Object.values((seed.find((s) => s.kind === 'world')!.body as WorldNeeds).stages).flatMap((x) => x.as);
+    expect(ours.filter((x) => !allowed.includes(x))).toEqual([]);
+  });
+  it('an order whose stage only the world may set still counts as handled', async () => {
+    const c = await play({ before: (r) => { const t = r.tools.find((x) => x.name === 'crm_upsert_lead')!; const run = t.run; t.run = (a) => { if (a.stage === 'pilot_ordered') throw new Error('invalid_stage_transition'); return run(a); }; } });
+    expect(await c.p1()).toMatchObject({ event_id: 'p1-mail', status: 'handled' });
   });
 });
 

@@ -69,7 +69,7 @@ describe('finding the tools', () => {
   });
   it('records a missing tool, uses nothing else in its place, and carries on', async () => {
     const c = await connect({ ...usual(), mail: undefined });
-    expect(await c.asks()).toMatchObject({ event_id: 'e1', status: 'handled' });
+    expect(await c.asks()).toMatchObject({ event_id: 'e1', status: 'deferred' }); // the mail never went out, so not "handled"
     expect(c.w.calls.map((x) => x.name).filter((n) => !['crm_list_contacts', 'owner_notify', 'pipeline_update'].includes(n))).toEqual([]);
     expect(c.rows("SELECT state, error FROM outbox WHERE kind='send_mail'")).toEqual([{ state: 'dead', error: expect.stringContaining('no tool in this world fits mail') }]);
     expect(JSON.stringify(c.w.of('owner_notify'))).toContain('mail');

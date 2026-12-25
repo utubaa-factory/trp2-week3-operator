@@ -8,6 +8,14 @@ export const backoff = (r: Retry, attempt: number): number => Math.min(r.capMs, 
 export class Events {
   constructor(private readonly db: Db, private readonly retry: Retry) {}
 
+  has(sessionId: string, key: string): boolean {
+    return this.db.prepare('SELECT 1 FROM event WHERE session_id=? AND event_key=?').get(sessionId, key) !== undefined;
+  }
+  /** The number of the event stored last. */
+  newest(): number {
+    return (this.db.prepare('SELECT COALESCE(MAX(seq),0) n FROM event').get() as { n: number }).n;
+  }
+
   /** Durable once this returns. A repeated key keeps the first copy, even if the repeat's content differs. */
   ingest(sessionId: string, key: string, body: unknown, virtualMs: number | null, o: { hold?: string | null; origin?: 'external' | 'internal' } = {}): void {
     tx(this.db, () => this.put(sessionId, key, body, virtualMs, o));

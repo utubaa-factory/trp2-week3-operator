@@ -380,6 +380,15 @@ export class Engine {
   /** Nothing to do, and nothing at the door. */
   quiet(sessionId: string): boolean { return this.arriving === 0 && !this.busy(sessionId); }
 
+  /** Did any event or action newer than these fail, or end with nobody knowing how? A time that was gone and offered anew did not. */
+  fellShort(sessionId: string, afterEvent: number, afterAction: number): boolean {
+    return this.db.prepare(
+      `SELECT 1 FROM event WHERE session_id=?1 AND seq>?2 AND state='dead'
+       UNION ALL SELECT 1 FROM outbox o WHERE o.session_id=?1 AND o.seq>?3 AND o.state IN ('dead','uncertain')
+         AND NOT EXISTS (SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.event_key='slot-gone/' || o.idem_key) LIMIT 1`,
+    ).get(sessionId, afterEvent, afterAction) !== undefined;
+  }
+
   /** All that is left is sends that wait for the world to open. */
   waitingForWorld(sessionId: string): boolean {
     if (this.closed() && this.o.mayHandle?.(sessionId) === false) return true;

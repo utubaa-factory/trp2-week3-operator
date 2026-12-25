@@ -434,18 +434,31 @@ export class World {
       if (a.payload.failed_event === undefined && a.payload.failed_send === undefined) return this.askOwner(id, idemKey, a);
       return this.send({ sessionId: id, idemKey, action: { ...a, kind: 'notify_owner', payload: { note: a.payload.question } }, signal, still });
     }
-    if (a.kind === 'update_pipeline' && this.behind(id, a.subject, String(a.payload.stage))) return { skipped: 'this person or a colleague is further on' };
+    if (a.kind === 'update_pipeline' && !a.payload.known && this.behind(id, a.subject, String(a.payload.stage))) return { skipped: 'this person or a colleague is further on' };
     const need = w.actions[a.kind] ?? '';
     const fit = this.fitFor(id, a.kind);
     if (!fit) throw new NoTool(this.matches(id)?.[need]?.why ?? `nothing in this world does ${a.kind}`);
     const schema = this.schema(id, fit.tool);
-    if (a.kind === 'update_pipeline' && this.stageFor(id, fit, schema, String(a.payload.stage)) === null) return { skipped: 'this world has no word for that stage' };
+    if (a.kind === 'update_pipeline' && this.stageFor(id, fit, schema, String(a.payload.stage)) === null) {
+      const p = Object.entries(fit.args).find(([, f]) => f === 'stage')![0];
+      this.log('stage not sent', { run: id, stage: a.payload.stage, allowed: (schema.properties as Record<string, Json>)[p]!.enum });
+      return { skipped: 'this world has no word for that stage' };
+    }
     // Our own notes are cut to what fits; a customer's mail never is.
     const args = fill(fit, schema, this.facts(id, idemKey, a, fit, schema), a.kind !== 'send_mail');
     const bad = this.invalid(schema, args);
     if (bad) throw new (w.needs[need]!.optional ? NoTool : Refused)(`${fit.tool} would not accept this: ${bad}`);
     let result = await this.call(id, fit.tool, args, { signal, still });
-    for (let n = 1; a.kind === 'update_pipeline' && n < CRM_TRIES && this.tooEarly(w, errorOf(result)); n++) {
+    for (let n = 1; a.kind === 'update_pipeline' && this.tooEarly(w, errorOf(result)); n++) {
+      // Some worlds set this stage themselves when the order comes in, and take it from nobody else.
+      const stage = await this.stageInCrm(id, a.subject);
+      if (stage !== undefined && stage === args[Object.entries(fit.args).find(([, f]) => f === 'stage')?.[0] ?? '']) return { skipped: 'this world set that stage itself' };
+      if (n === CRM_TRIES && this.ordered(id, a.subject)) {
+        if (stage !== undefined) this.stageBefore(id, a.subject);
+        this.log('stage not taken', { run: id, stage: a.payload.stage, error: errorOf(result) });
+        return { skipped: 'the order is placed, and this world takes that stage from nobody' };
+      }
+      if (n === CRM_TRIES) break;
       await this.pause(this.o.retryMs ?? CRM_WAIT_MS);
       result = await this.call(id, fit.tool, args, { signal, still });
     }
@@ -470,6 +483,20 @@ export class World {
     return { tool: fit.tool, args, answer };
   }
 
+  private ordered(id: string, subject: string): boolean {
+    return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='place_order' AND state='done' AND json_extract(action,'$.subject')=?").get(id, subject) !== undefined;
+  }
+  private async stageInCrm(id: string, subject: string): Promise<string | undefined> {
+    const lead = this.contact(id, subject)?.lead_id;
+    if (!lead) return undefined;
+    try { return str(objectsIn(await this.look(id, 'lead', { lead }), (o) => str(o.stage) !== undefined)[0]?.stage); } catch { return undefined; }
+  }
+  /** The CRM does not take the stage, so it gets the last one it can know: a call that is booked. */
+  private stageBefore(id: string, subject: string): void {
+    const booked = this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='book_call' AND state='done' AND json_extract(action,'$.subject')=?").get(id, subject);
+    const stage = this.engine.crm.owner(id, this.engine.sessions.get(id)!.virtual_ms).pipeline.moves.book_call;
+    if (booked && stage) this.engine.outbox.enqueue(id, { kind: 'update_pipeline', subject, step: `stage/${stage}/known`, payload: { stage, known: true } }, null);
+  }
   private tooEarly(w: WorldNeeds, error: string | undefined | null): boolean {
     return !!error && w.too_early.some((x) => error.toLowerCase().includes(x));
   }
