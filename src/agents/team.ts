@@ -8,7 +8,7 @@ import type { Rec } from '../store/crm.ts';
 import { quote, quoteOutside } from './context.ts';
 import { runAgent } from './executor.ts';
 import { applyChange, PRICE_HOLD } from '../policy/owner-changes.ts';
-import { exchange, mergeDecisions, optOut, templateMail, TOOLBOX } from './tools.ts';
+import { exchange, mergeDecisions, optOut, orderWillAsk, templateMail, TOOLBOX } from './tools.ts';
 import { sha256 } from '../hash.ts';
 import { clearlyAgrees } from '../policy/agreement.ts';
 
@@ -99,7 +99,7 @@ export function team(model: Model): (engine: Engine) => Handler {
         if (pl.moves.reply) commitFirst(engine, event, [{ t: 'stage', subject: p.id, stage: pl.moves.reply }]);
         const { theirs, ours } = exchange({ engine, event, now, subject: p.id, ownerText: null }, p);
         const yes = crm.canMove(s, crm.prospect(s, p.id)!.stage, pl.agreement.stage, now) && clearlyAgrees(theirs, ours, pl.agreement);
-        const hint = yes ? `\nThis mail passes our check for a clear yes. If you read it the same way, set stage ${pl.agreement.stage} now. If you do not, ask them in one plain question.` : '';
+        const hint = yes ? `\nThis mail passes our check for a clear yes. If you read it the same way, set stage ${pl.agreement.stage} now. If you do not, ask them in one plain question.${orderWillAsk({ engine, event, now, subject: p.id, ownerText: null }, crm.prospect(s, p.id)!) ? ' A rule wants the owner\'s yes for this order. The order asks for it by itself, so do not hand them over and do not ask the owner; tell them it waits for that yes.' : ''}` : '';
         const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}${hint}`, type, p.id, null, needsOutcome(p.id));
         const settled = answered(d, crm.prospect(s, p.id)!.stage) || (!text.includes('?') && hasReason(d));
         return mergeDecisions([{ records: inbound }, noted, settled ? d : mergeDecisions([d, unanswered(engine, event, p, text, now)])]);

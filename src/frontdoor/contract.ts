@@ -46,7 +46,7 @@ export type FrontDoorOptions = {
   /** Called once for each new run, to start reading its world. */
   onRun?: (runId: string) => void;
   /** Which of our requests or people an event is about, by the world's own ids. */
-  about?: (runId: string, payload: unknown) => { ref?: string; subject?: string; company?: string };
+  about?: (runId: string, payload: unknown) => { ref?: string; subject?: string; company?: string; owner?: boolean };
   /** Runs before an event is read: the world is looked at first, so that the event meets what is true now. */
   before?: (runId: string, kind: string, payload: unknown) => Promise<void>;
   /** The address of a person the world names by its own id. */

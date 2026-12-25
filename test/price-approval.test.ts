@@ -47,12 +47,12 @@ describe('gap 2: a price cannot slip past in other words', () => {
     'The pilot is 900.', 'The pilot is €900.', 'The pilot is 900 euros.', 'Nine hundred for the pilot.', 'The first pilot is free.',
     'The pilot is $350.', 'The pilot is $400.', 'We could do it for 1,200.', 'The pilot is ９００.', 'The pilot is 9​00.', 'It costs fifty per change.',
     'We will do the first change at no cost.', 'You can have it for half the price.', 'I will knock 40 percent off the price.', 'The pilot is 900 per change.', '1.2k and we start Monday.',
-    'The pilot is 2000.', 'Pay 500 now and the rest later.',
+    'The pilot is 2000.', 'Pay 500 now and the rest later.', 'The pilot for teams under 10 costs 900.',
   ])('does not send: %s', (t) => expect(tier(t)).not.toBe('act'));
   it.each([
     'Discovery found 17 of 17 hidden requirements.', 'Thursday at 14:00 works.', 'It covers up to 5 accepted changes over 2 weeks.', 'You have about 120 small tickets and 14 engineers.',
     'Feel free to say no.', 'Are you free on Thursday?', 'A different price would be the owner\'s decision, so I have asked.', 'We do not offer discounts.', 'Shall we talk on 8 January 2027?',
-    'Which one or two changes would you start with?', 'Halden scored 100, Larkspur 71.',
+    'Which one or two changes would you start with?', 'Halden scored 100, Larkspur 71.', 'Since your team size is 8, the pilot needs a yes, which teams under ten always need.',
   ])('still sends: %s', (t) => expect(tier(t)).toBe('act'));
 });
 

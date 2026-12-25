@@ -2,6 +2,7 @@ import { sha256 } from '../hash.ts';
 import { Action, contactHash, idemKeyOf, type ActionInput, type Gate, type Verdict } from '../policy/gate.ts';
 import type { Explanation } from '../policy/explain.ts';
 import type { Quote } from '../policy/prices.ts';
+import type { Rule } from '../registry/schemas.ts';
 import { tx, type Db } from './db.ts';
 import { backoff, type Retry, type StoredEvent } from './events.ts';
 
@@ -117,6 +118,11 @@ export class Outbox {
     const action = Action.parse(input);
     if (this.gate.outdated(sessionId, action, this.virtualNow(sessionId))) return { tier: 'never', reasons: ['this states a price that is no longer in force'], policyHash: '', service: null };
     return this.gate.check(sessionId, Action.parse(input), this.virtualNow(sessionId), answering);
+  }
+
+  /** The rule in words that wants the owner's yes before this, whatever else stands in its way now. */
+  asksFor(sessionId: string, a: Pick<Action, 'kind' | 'subject' | 'step'>): Rule | undefined {
+    return this.gate.asksFor(sessionId, a, this.virtualNow(sessionId));
   }
 
   approval(sessionId: string, id: string): Approval | undefined {

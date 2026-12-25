@@ -5,6 +5,8 @@ export type Money = { text: string; amount: number | null };
 const UNIT = '(?:engineers?|people|persons?|developers?|devs?|teams?|tickets?|changes?|issues?|bugs?|fix(?:es)?|tasks?|items?|requirements?|tests?|desks?|days?|hours?|hrs?|minutes?|mins?|weeks?|months?|years?|words?|users?|customers?|clients?|pages?|files?|repos?|projects?|releases?|versions?|questions?|things?|examples?|calls?|slots?|options?|runs?|steps?|patients?|sites?|stores?|products?)\\b';
 /** "14 engineers" or "5 accepted changes" is a count. "900 per change" and "900 for 2 weeks" are not. */
 const COUNTED = new RegExp(`^[\\s-]+(?:(?!(?:for|per|a|an|each|every|in|over|and|or|to|now|from|of|if|with|the|is)\\b)[a-z-]+\\s+){0,2}?${UNIT}`, 'i');
+/** "teams under 10" is a size, whatever else the sentence is about. */
+const SIZE_OF = /\b(?:(?:team|company) size (?:is|was|of)|(?:teams?|compan(?:y|ies)|organi[sz]ations?|business(?:es)?|startups?)\s+(?:under|over|below|above|of|with (?:fewer|less|more) than|(?:smaller|larger|bigger) than|up to))\s+$/i;
 const TOPIC = /\b(?:pric\w+|costs?|pay\w*|fees?|charg\w*|rates?|pilots?|deals?|offers?|budgets?|quot\w+|invoices?|do it for|yours for|spend|money|worth)\b/i;
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
 const CURRENCY = '(?:\\p{Sc}|(?:USD|EUR|GBP|CHF|CAD|AUD|ETB|INR|KES|NGN|dollars?|euros?|pounds?|bucks|quid|birr|cents)\\b)';
@@ -35,7 +37,7 @@ export function moneyIn(text: string, evidence = ''): Money[] {
       const clock = /^(?::\d|\s*(?:am|pm)\b)/i.test(rest) || (value <= 24 && /\bat\s+$/i.test(lead));
       const year = !topic && value >= 1900 && value < 2100;
       const partOf = /^\s+(?:out )?of\s+\d/i.test(rest) || /\d\s+(?:out )?of\s+$/i.test(lead);
-      if (date || clock || year || partOf || /^(?:st|nd|rd|th|x)\b|^[/-]\d/i.test(rest) || COUNTED.test(rest)) continue;
+      if (date || clock || year || (value < 1000 && SIZE_OF.test(lead)) || partOf || /^(?:st|nd|rd|th|x)\b|^[/-]\d/i.test(rest) || COUNTED.test(rest)) continue;
       // "Halden scored 100" says what the number is, whatever else the sentence is about.
       if (proven.some((p) => p.figure === digits && new RegExp(`\\b${p.about}\\s+scored\\s+$`, 'i').test(lead))) continue;
       if (!topic && proven.some((p) => p.figure === digits && s.toLowerCase().includes(p.about))) continue;
@@ -43,7 +45,7 @@ export function moneyIn(text: string, evidence = ''): Money[] {
     }
     for (const m of s.matchAll(WORDS)) {
       const rest = s.slice(m.index + m[0].length).replace(/^(?:[\s-]+(?:and|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand))+(?=[\s-])/i, '');
-      if (!COUNTED.test(rest) && (topic || /hundred|thousand|million|grand/i.test(m[0]))) found.push({ text: m[0], amount: null });
+      if (!COUNTED.test(rest) && !SIZE_OF.test(s.slice(0, m.index)) && (topic || /hundred|thousand|million|grand/i.test(m[0]))) found.push({ text: m[0], amount: null });
     }
     for (const m of s.matchAll(FREE)) found.push({ text: m[0], amount: 0 });
     if (!REFUSAL.test(s)) for (const m of s.matchAll(CHEAPER)) found.push({ text: m[0], amount: null });

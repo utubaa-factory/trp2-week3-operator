@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Decision, Engine } from '../engine.ts';
-import { amountsIn, type ActionInput } from '../policy/gate.ts';
+import { amountsIn, crossesLimit, type ActionInput } from '../policy/gate.ts';
 import { moneyIn } from '../policy/money.ts';
 import { placeholdersIn, render } from '../policy/prices.ts';
 import { applyChange, isClear, type ProductChange } from '../policy/owner-changes.ts';
@@ -44,6 +44,19 @@ export function exchange(ctx: RunContext, p: Prospect): { theirs: string; ours: 
   const at = reading ? thread.length : thread.findLastIndex((m) => m.from === 'them');
   const ours = thread.slice(0, Math.max(at, 0)).findLast((m) => m.from === 'us' && ['done', 'sending', 'uncertain'].includes(m.state));
   return { theirs: reading ? String(ctx.event.body.body ?? '') : (thread[at]?.body ?? ''), ours: ours?.body ?? null };
+}
+/**
+ * Did they just say yes to an order that a rule holds for the owner's yes? Then the order itself asks, in writing and with
+ * the price. Not when they also want something we do not offer: that is a decision about more than the order.
+ */
+export function orderWillAsk(ctx: RunContext, p: Prospect): boolean {
+  const s = ctx.event.session_id;
+  const { agreement } = pipeline(ctx);
+  if (ctx.event.body.type !== 'mail_received' || !ctx.engine.crm.canMove(s, p.stage, agreement.stage, ctx.now)) return false;
+  const { theirs, ours } = exchange(ctx, p);
+  const active = ctx.engine.registry.current(s, 'products', ctx.now).filter((x) => x.body.status === 'active');
+  if (!clearlyAgrees(theirs, ours, agreement) || crossesLimit(theirs, active.flatMap((x) => x.body.limits.flatMap((l) => l.terms)))) return false;
+  return ctx.engine.outbox.asksFor(s, { kind: 'place_order', subject: p.id, step: 'order' }) !== undefined;
 }
 const pipeline = (ctx: RunContext) => ctx.engine.crm.owner(ctx.event.session_id, ctx.now).pipeline;
 const fromOwner = (ctx: RunContext): string => {
@@ -91,11 +104,21 @@ function signedAs(body: string, name: string): boolean {
 /** Mails end without a name, so a farewell at the end would introduce nobody. */
 const withoutFarewell = (body: string): string => body.replace(/\n\s*(?:(?:kind|best|warm) (?:regards|wishes)|best|regards|sincerely|cheers|yours(?: sincerely| truly)?),?\s*$/i, '').trimEnd() || body;
 
+/** "Checked before merge (ev-ci-gate)": the id is for us, the reader gets the words without it. */
+function withoutIds(body: string, ids: string[]): string {
+  if (!ids.length) return body;
+  const any = `(?:${ids.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length).join('|')})`;
+  return body.replace(new RegExp(`[ \\t]*[(\\[](?:(?:see|evidence|source|ref)s?:?\\s+)?${any}(?:\\s*(?:,|;|&|and)\\s*${any})*[)\\]]`, 'gi'), '');
+}
+
 /** Fills in prices and turns a draft into a mail, or says why it cannot be one. */
 function compose(ctx: RunContext, p: Prospect, i: { subject: string; body: string; product_id?: string; claims: string[] }, more: Partial<ActionInput> = {}): ActionInput | string {
-  i = { ...i, body: withoutFarewell(i.body) };
-  if (!p.email) return 'no address is known for this prospect';
   const s = ctx.event.session_id;
+  const evidence = ctx.engine.registry.current(s, 'products', ctx.now).flatMap((x) => x.body.evidence.map((e) => e.id));
+  i = { ...i, body: withoutIds(withoutFarewell(i.body), evidence) };
+  const id = evidence.find((e) => `${i.subject}\n${i.body}`.includes(e));
+  if (id) return `readers do not know what "${id}" is; say what it shows, and list the id only in claims`;
+  if (!p.email) return 'no address is known for this prospect';
   const prices = ctx.engine.prices.list(s, p.id, ctx.now, i.product_id);
   const ids = [...new Set(placeholdersIn(i.body))];
   const quotes = ids.flatMap((id) => prices.filter((q) => q.price_id === id));
@@ -109,7 +132,7 @@ function compose(ctx: RunContext, p: Prospect, i: { subject: string; body: strin
   const wrong = i.claims.filter((c) => !proven.includes(c));
   if (wrong.length) return `RULE-006: claims must be evidence ids of this product. ${wrong.map((c) => `"${c}"`).join(', ')} is not one. ${proven.length ? `The ids are: ${proven.join(', ')}, or none` : 'This product has none, so claim no result'}`;
   const again = ctx.event.origin === 'internal' && ctx.event.body.type === 'redraft' ? String(ctx.event.body.ref) : undefined;
-  const step = ctx.engine.crm.wrote(s, p.id) ? ctx.event.event_key : 'first';
+  const step = ctx.engine.crm.wrote(s, p.id) || ctx.event.body.type === 'follow_up_due' ? ctx.event.event_key : 'first';
   return { kind: 'send_mail', subject: p.id, step, to: p.email, product_id: i.product_id, claims: i.claims, payload: { subject: i.subject, body: render(i.body, quotes) }, draft: i.body, quotes, redraft_of: again, ...more };
 }
 
@@ -206,7 +229,7 @@ export const TOOLBOX: Record<string, Tool> = {
       const offer = JSON.stringify(ctx.engine.registry.current(s, 'products', ctx.now).map((x) => x.body));
       const only = personal(`${i.subject}\n${i.body}`, { ...p, known: [p.notes ?? '', ...ctx.engine.crm.memory(s, p.id).map((m) => m.body)] }, offer);
       if (only) return refuse(`this wording is reused for other people, so it cannot contain ${only}`);
-      const words = { purpose: purposeOf(ctx.engine, ctx.event.session_id, p), subject: i.subject, body: withoutFarewell(i.body), product_id: i.product_id, claims: i.claims };
+      const words = { purpose: purposeOf(ctx.engine, ctx.event.session_id, p), subject: i.subject, body: withoutIds(withoutFarewell(i.body), ctx.engine.registry.current(s, 'products', ctx.now).flatMap((x) => x.body.evidence.map((e) => e.id))), product_id: i.product_id, claims: i.claims };
       const t: Template = { id: templateId(words), ...words };
       const declined = ctx.engine.templates.list(ctx.event.session_id, ctx.now).filter((x) => x.state === 'declined' && x.purpose === t.purpose);
       if (declined.some((x) => x.id === t.id)) return refuse('the owner declined exactly this wording');
@@ -343,6 +366,7 @@ export const TOOLBOX: Record<string, Tool> = {
       const p = person(ctx);
       const stage = pipeline(ctx).handed_over;
       if (!stage) return refuse('this owner takes nobody over; use ask_owner');
+      if (orderWillAsk(ctx, p)) return refuse(`they said yes, and the order asks the owner for approval by itself. Set stage ${pipeline(ctx).agreement.stage} with update_prospect, and tell them with send_mail that it waits for the owner's yes`);
       if (p.stage !== stage && !ctx.engine.crm.canMove(ctx.event.session_id, p.stage, stage, ctx.now)) return refuse(`a prospect at ${p.stage} cannot move to ${stage}`);
       return { ok: true, message: 'handed over', effect: {
         records: [{ t: 'stage', subject: p.id, stage }],

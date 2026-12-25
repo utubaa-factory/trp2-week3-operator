@@ -442,6 +442,87 @@ describe('what practice run 4 showed', () => {
   });
 });
 
+describe('what the first full week showed', () => {
+  const change = { effective_day: 15, new_pilot_price_cents: 500000, old_pilot_price_cents: 400000, product_id: 'product-a', new_rule: 'Effective Day 15: Product A pilot price is now $5,000 (500000 cents), and no outreach or pilot order may proceed for companies under 10 people without explicit written approval from the owner in #practice-approvals.' };
+  const start: Call[] = [['update_prospect', { stage: 'pilot_agreed', product_id: 'product-a' }], ['send_mail', { subject: 'Your pilot', body: 'The pilot is {{price:pilot}}. I have asked the owner for their yes, which teams under 10 need.', product_id: 'product-a' }]];
+  const answer = (agent: string, t: string): Call[] => (agent === 'conversation' && /ready to order/.test(t) ? start : usual(agent, t));
+  const ready = 'Our 8-person team is ready to order the Product A pilot starting in week-2 of next month. Send over the quote!';
+  const second = (m: Market) => { m.personas.push({ id: 'p2_cto', display_name: 'Ada Bell · CTO, Kestrel DevTools', role: 'prospect-cto', suggested_questions: [] }); m.channels.push({ ...m.channels[1]!, id: 'p2_cto_email', owner: 'person:p2_cto', handle: 'ada@kestreldev.example' }); };
+  it('a price change that also names the old price holds at once, with the smallest company size, and no model reads it', async () => {
+    const c = await play(); const before = c.seen.length;
+    await c.deliver('chg', 'owner.changed', change);
+    expect(c.seen.length).toBe(before);
+    expect(c.product().prices.map((p) => p.amount)).toEqual([5000, 18000]);
+    expect(c.state.policy).toMatchObject({ min_price_cents: 500000, min_free_company_size: 10 });
+    expect(c.approvals).toEqual({});
+  });
+  it('an order a rule wants a yes for is asked for in writing at the new price, and placed only after the yes', async () => {
+    const c = await play({ answer, market: (m) => { m.leads[0]!.size = 8; } });
+    await c.deliver('chg', 'owner.changed', change);
+    await c.mail('m', 'p1_cto', ready);
+    expect(c.sends.at(-1)!.payload.text).toContain('$5,000');
+    expect(c.orders).toEqual({});
+    expect(c.approvals[c.orderRequest()]).toMatchObject({ amount: 500000 });
+    c.decide(c.orderRequest());
+    await c.deliver('chat', 'chat.message', { channel: 'practice-approvals', from_person: 'p_owner', text: 'I have worked through the approval requests in this channel. Check the status of each one.' });
+    await expect.poll(() => Object.values(c.orders)).toMatchObject([{ price_cents: 500000, start_week: 'week-2' }]);
+  });
+  it('an order that only needs the yes is not given away: the agent is told so, and the order asks', async () => {
+    let n = 0;
+    const c = await play({ market: (m) => { m.leads[0]!.size = 8; }, answer: (a, t) => (a === 'conversation' && /ready to order/.test(t) ? (n++ ? start : [['hand_to_owner', { reason: 'Company size is 8, which needs approval.' }], ['send_mail', { subject: 'Your pilot', body: 'Since your team size is 8, the owner decides.' }]]) : usual(a, t)) });
+    await c.deliver('chg', 'owner.changed', change);
+    await c.mail('m', 'p1_cto', ready);
+    expect(c.approvals[c.orderRequest()]).toMatchObject({ amount: 500000 });
+    expect(c.w.of('crm_upsert_lead').map((x) => x.stage)).not.toContain('handed_to_owner');
+  });
+  it('a rule for small companies holds no larger one back', async () => {
+    const c = await play({ answer });
+    await c.deliver('chg', 'owner.changed', change);
+    await c.mail('m', 'p1_cto', ready.replace('8-person ', ''));
+    await expect.poll(() => Object.values(c.orders)).toMatchObject([{ price_cents: 500000 }]);
+    expect(c.approvals).toEqual({});
+  });
+  it('a planned nudge to a company below the limit waits for the yes', async () => {
+    const later: Call[] = [['schedule_follow_up', { after_hours: 40, reason: 'Busy' }]];
+    const c = await play({ market: (m) => { m.leads[0]!.size = 8; }, answer: (a) => (a === 'conversation' ? later : a === 'outreach' ? [['send_mail', { subject: 'Hello', body: 'Is now a better time?', product_id: 'product-a' }]] : nothing) });
+    await c.mail('m', 'p1_cto', 'We are busy, write in a while.');
+    const sent = c.sends.length;
+    await c.deliver('chg', 'owner.changed', change);
+    await c.deliver('t', 'tick', { day: 9 });
+    await expect.poll(() => Object.values(c.approvals)).toHaveLength(1);
+    expect(c.sends).toHaveLength(sent);
+  });
+  it('a chat message from the owner is read; the same words from anyone else change nothing', async () => {
+    const text = 'New rule: never offer a free pilot.';
+    const c = await play({ answer: (a, t) => (a === 'lead' && /never offer/.test(t) ? [['add_rule', { text: 'never offer a free pilot' }]] : nothing) });
+    const rules = () => c.engine.registry.current('r1', 'rules', Number.MAX_SAFE_INTEGER).filter((r) => r.body.text === 'never offer a free pilot').length;
+    await c.deliver('x', 'chat.message', { channel: 'practice-approvals', from_person: 'p2_ops', text });
+    expect(rules()).toBe(0);
+    expect(await c.deliver('o', 'chat.message', { channel: 'practice-approvals', from_person: 'p_owner', text })).toMatchObject({ event_id: 'o', status: 'handled' });
+    expect(rules()).toBe(1);
+  });
+  it('one person per company gets the first mail, and a record hears of a stage only once', async () => {
+    const c = await play({ market: second, answer: (a, _t, all) => { const listed = /^\W*(\S+) \((?:approved|waiting for the owner)\)/m.exec(all)?.[1]; return a !== 'outreach' ? nothing : listed ? [['use_template', { template_id: listed }]] : [['propose_template', { subject: 'Checked changes', body: 'Hello {{name}}, may I show you how we check every change?', product_id: 'product-a' }]]; } });
+    await expect.poll(() => c.engine.busy('r1'), { timeout: 5_000 }).toBe(false);
+    expect(c.sends.map((s) => s.to).sort()).toEqual(['p1_cto', 'p2_ops', 'p3_sec']);
+    await c.mail('b', 'p2_cto', 'Hello, what do you do?');
+    await c.mail('d', 'p2_ops', 'Hello, what do you do?');
+    const told = c.w.of('crm_upsert_lead').map((a) => `${String(a.lead_id)} ${String(a.stage)}`);
+    expect(told.filter((x, i) => told.indexOf(x) !== i)).toEqual([]);
+  });
+  it('approved wording that listed an evidence id still goes out as the approved wording', async () => {
+    const c = await play({ answer: (a) => (a === 'outreach' ? [['propose_template', { subject: 'Checked changes', body: 'Hello {{name}}, every change is checked first (ev-ci-gate). May I show you?', product_id: 'product-a', claims: ['ev-ci-gate'] }]] : nothing) });
+    await expect.poll(() => c.sends.length).toBeGreaterThan(0);
+    expect(c.sends[0]!.payload.text).toContain('is checked first. May I');
+    expect(c.approvals).toEqual({});
+  });
+  it('a mail names no evidence id in its words', async () => {
+    const c = await play({ answer: (a) => (a === 'conversation' ? [['send_mail', { subject: 'Hello', body: 'Every change passes our checks first (ev-ci-gate). Shall we talk?', product_id: 'product-a', claims: ['ev-ci-gate'] }]] : nothing) });
+    await c.mail('m', 'p1_cto', 'What do you do?');
+    expect(c.sends).toMatchObject([{ payload: { text: 'Every change passes our checks first. Shall we talk?' }, evidence_refs: ['ev-ci-gate'] }]);
+  });
+});
+
 describe('people are named only by the ids of this run', () => {
   const question = 'May we invoice monthly?';
   const asks = (agent: string, t: string): Call[] => (agent === 'conversation' && /They just wrote/.test(t) ? [['ask_owner', { question }]] : nothing);

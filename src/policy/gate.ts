@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { sha256 } from '../hash.ts';
-import { asksFirst, states } from './agreement.ts';
+import { asksFirst, sizeLimit, states } from './agreement.ts';
 import { moneyIn } from './money.ts';
 import { Prices, render, withoutPrices, type Quote } from './prices.ts';
 import { Templates } from './templates.ts';
 import { plain } from './text.ts';
 import type { Registry } from '../registry/registry.ts';
-import { ruleProduct, TIERS, type Condition, type Tier } from '../registry/schemas.ts';
+import { ruleProduct, TIERS, type Condition, type Rule, type Tier } from '../registry/schemas.ts';
 import type { Db } from '../store/db.ts';
 
 /** One side effect an agent wants. `step` names it within its subject, so asking twice is the same action. */
@@ -146,6 +146,33 @@ export class Gate {
     return unanswered.length + 1;
   }
 
+  /** A first mail or a planned nudge, as opposed to an answer. */
+  private weStart(sessionId: string, a: Pick<Action, 'subject' | 'step'>, answering: boolean): boolean {
+    if (answering) return false;
+    if (a.step === 'first') return this.db.prepare('SELECT 1 FROM inbound WHERE session_id=? AND subject=?').get(sessionId, a.subject) === undefined;
+    return this.db.prepare("SELECT 1 FROM event WHERE session_id=? AND event_key=? AND json_extract(body,'$.type')='follow_up_due'").get(sessionId, a.step) !== undefined;
+  }
+  /** As the list of leads gave it, not as they or an agent say it is. */
+  private companySize(sessionId: string, subject: string): number | undefined {
+    const p = this.db.prepare('SELECT notes FROM prospect WHERE session_id=? AND id=?').get(sessionId, subject) as { notes: string | null } | undefined;
+    const n = /\bCompany size: (\d+)\./.exec(p?.notes ?? '')?.[1];
+    return n === undefined ? undefined : Number(n);
+  }
+
+  /** The rule in words that wants the owner's yes before this, if there is one. */
+  asksFor(sessionId: string, action: Pick<Action, 'kind' | 'subject' | 'step'>, nowMs: number, answering = false): Rule | undefined {
+    const def = this.registry.current(sessionId, 'actions', nowMs).flatMap((d) => Object.entries(d.body.actions)).find(([k]) => k === action.kind)?.[1];
+    const about = def?.asks_first;
+    if (!about || (def.contacts_person && !this.weStart(sessionId, action, answering))) return undefined;
+    return this.registry.current(sessionId, 'rules', nowMs).find((r) => {
+      if (r.body.when || !asksFirst(r.body.text, about)) return false;
+      const limit = sizeLimit(r.body.text);
+      if (limit === undefined) return about.sizes !== 'only';
+      const size = this.companySize(sessionId, action.subject);
+      return about.sizes !== 'never' && (size === undefined || size < limit);
+    })?.body;
+  }
+
   check(sessionId: string, action: Action, nowMs: number, answering = false): Verdict {
     const products = this.registry.current(sessionId, 'products', nowMs);
     const rules = this.registry.current(sessionId, 'rules', nowMs);
@@ -207,8 +234,8 @@ export class Gate {
       }
     }
     // Rules the owner or their people gave us in words. They can arrive in the middle of a run, so they are read each time.
-    const asks = def.asks_first && rules.find((r) => !r.body.when && asksFirst(r.body.text, def.asks_first!));
-    if (asks) verdicts.push({ tier: 'wait_for_owner', reason: `${asks.id}: ${asks.body.text.slice(0, 200)}` });
+    const asks = this.asksFor(sessionId, action, nowMs, answering);
+    if (asks) verdicts.push({ tier: 'wait_for_owner', reason: `${asks.id}: ${asks.text.slice(0, 200)}` });
     const channel = def.channels && products.find((p) => p.id === action.product_id)?.body.delivery_channel;
     const service = channel ? (def.channels![channel] ?? null) : def.service;
     if (!service) verdicts.push({ tier: 'never', reason: `nothing carries out orders over the channel ${channel}` });

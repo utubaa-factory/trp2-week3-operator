@@ -1,12 +1,14 @@
 # Default tier per action. An action kind that is not listed here is never allowed.
 # if_yes and if_no: what the owner is told will happen; {who} is the person or thing it is about.
 # asks_first: how a rule in plain words says that this waits for the owner, also where the tier does not.
+#   sizes: a rule for companies below some size is checked for the mail we start and for the order, not for wording everyone gets.
 # channels: a product's delivery_channel can name another service. A channel that is not listed cannot be ordered through.
 # contacts_person: the opt-out rule applies. service: which outside service carries it out.
 id: actions
 actions:
   send_mail:
-    { tier: act, contacts_person: true, service: mail, if_yes: "This exact mail goes to {who}, once.", if_no: "This mail is never sent. The agent hears your reason and may write a different one." }
+    { tier: act, contacts_person: true, service: mail, if_yes: "This exact mail goes to {who}, once.", if_no: "This mail is never sent. The agent hears your reason and may write a different one.",
+      asks_first: { demands: &demands [need, needs, require, requires, required, must, only, without, before, wait, waits, has to, have to], approval: &approval [approval, approvals, approve, approves, approved, sign-off, sign off, permission, written yes], things: [outreach, first mail, first mails, first message, cold mail, cold mails, cold email, cold emails, nudge, nudges, follow-up, follow-ups], unless: [&no1 no approval, &no2 not need, &no3 not require, &no4 without asking, &no5 idempotency_key, &no6 idempotency], sizes: only } }
   # public: everyone can read it, so the rules about facts, prices and limits apply although it goes to no one person.
   publish_post: { tier: act, contacts_person: false, public: true, service: media }
   book_call: { tier: act_and_tell, contacts_person: true, service: calendar }
@@ -17,10 +19,10 @@ actions:
   apply_policy: { tier: act, contacts_person: false, service: pipeline }
   place_order:
     { tier: wait_for_owner, contacts_person: false, service: delivery, channels: { factory_contract_v1: delivery, owner_handoff: handoff }, if_yes: "One order for {who} goes to delivery, at the price shown.", if_no: "Nothing is ordered. The agent hears your reason and tells {who}.",
-      asks_first: { demands: &demands [need, needs, require, requires, required, must, only, without, before, wait, waits, has to, have to], approval: &approval [approval, approvals, approve, approves, approved, sign-off, sign off, permission, written yes], things: [order, orders, pilot, pilots], unless: [&no1 no approval, &no2 not need, &no3 not require, &no4 without asking, &no5 idempotency_key, &no6 idempotency, discount, discounts, percent, free] } }
+      asks_first: { demands: *demands, approval: *approval, things: [order, orders, pilot, pilots], unless: [*no1, *no2, *no3, *no4, *no5, *no6, discount, discounts, percent, free] } }
   approve_template:
     { tier: wait_for_owner, contacts_person: false, service: registry, if_yes: "This wording goes to the people waiting for it, and to later ones without asking again. Only the name, the company and the current price are filled in.", if_no: "This wording is never sent. The agent may propose another.",
-      asks_first: { demands: *demands, approval: *approval, things: [wording, template, templates, outreach, first mail, first mails, first message, cold mail, cold mails, cold email, cold emails], unless: [*no1, *no2, *no3, *no4, *no5, *no6] } }
+      asks_first: { demands: *demands, approval: *approval, things: [wording, template, templates, outreach, first mail, first mails, first message, cold mail, cold mails, cold email, cold emails], unless: [*no1, *no2, *no3, *no4, *no5, *no6], sizes: never } }
   change_product:
     { tier: act, contacts_person: false, service: registry, if_yes: "The change applies to everyone at once. Unsent mails and orders with the old price are rejected.", if_no: "Nothing changes. If you wrote a price, mails that state a price keep waiting until you send it again." }
   loosen_rule:

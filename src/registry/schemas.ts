@@ -39,7 +39,8 @@ export type Agreement = z.infer<typeof Agreement>;
 const Statement = z.object({ says: Words, unless: Words }).strict();
 export type Statement = z.infer<typeof Statement>;
 /** How a rule in plain words asks for a yes first: one sentence with a demand, a word for approval and the thing, and none of `unless`. */
-const AsksFirst = z.object({ demands: Words, approval: Words, things: Words, unless: Words }).strict();
+/** `sizes`: is this also held to a rule for companies of some size, only to those, or never? */
+const AsksFirst = z.object({ demands: Words, approval: Words, things: Words, unless: Words, sizes: z.enum(['also', 'only', 'never']).default('also') }).strict();
 export type AsksFirst = z.infer<typeof AsksFirst>;
 /** The chance that someone who enters a stage reaches `target` within `within_days`. `prior` is a guess worth `prior_weight` real outcomes. */
 const Forecasts = z.object({ target: z.string(), within_days: z.number().positive(), prior_weight: z.number().positive(), prior: z.record(z.number().min(0).max(1)) }).strict();

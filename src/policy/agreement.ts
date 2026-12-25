@@ -31,6 +31,12 @@ export const stated = (text: string, words: Statement | undefined): string[] =>
 export const asksFirst = (text: string, w: AsksFirst): boolean =>
   sentences(text).some((s) => has(s, w.demands) && has(s, w.approval) && has(s, w.things) && !has(s, w.unless) && !/n't(?![\p{L}\d])/u.test(s));
 
+/** "companies under 10 people": the size below which a rule in words applies; undefined if it is for everyone. */
+export const sizeLimit = (text: string): number | undefined => {
+  const n = /\b(?:under|below|fewer than|less than|smaller than)\s+(\d+)\s*(?:-\s*)?(?:people|persons?|employees|engineers|staff|seats)\b/i.exec(plain(text))?.[1];
+  return n === undefined ? undefined : Number(n);
+};
+
 /**
  * Do these words clearly say to start? A question, a condition or a maybe does not. A short yes counts only as the answer to
  * our own question whether to start. When in doubt the answer is no: asking once more is cheap, a wrong order is not.

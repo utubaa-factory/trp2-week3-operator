@@ -248,7 +248,9 @@ export class World {
       put('owner', { ...reg.one(id, 'owner', 'owner', now), ...w.run?.owner, ...(owner ? { name: owner.name } : {}) });
       for (const c of contacts) this.keep(id, c);
       this.db.prepare('UPDATE world_run SET learned=1, owner_id=?, slots=?, channel=?, leads=?, channels=? WHERE session_id=?').run(ownerId ?? null, times ? JSON.stringify(times) : null, teamChannel(channels, contacts.filter((c) => c.ours).map((c) => c.person_id)), JSON.stringify(leads), JSON.stringify(channels), id);
-      for (const c of contacts.filter((x) => x.lead_id)) this.announce(id, c, leads.find((l) => l.id === c.lead_id)!);
+      // The first person of each company gets our first mail. The others are known, and are answered when they write.
+      const first = new Map(contacts.filter((x) => x.lead_id).reverse().map((c) => [c.lead_id, c]));
+      for (const c of contacts.filter((x) => x.lead_id)) this.announce(id, c, leads.find((l) => l.id === c.lead_id)!, first.get(c.lead_id) === c);
       if (has('post') && ourPostChannel(channels)) for (let n = 1; n <= (w.run?.posts ?? 0); n++) this.engine.events.put(id, `post/${n}`, { type: 'post_due' }, null, { origin: 'internal' });
     });
     this.log('business', { run: id, sells: sold.map((p) => p.id), pages: pages.map((p) => p.id), prospects: contacts.filter((c) => c.lead_id).length, ours: contacts.filter((c) => c.ours).map((c) => c.person_id), told: told.length });
@@ -277,13 +279,13 @@ export class World {
     this.db.prepare('INSERT OR REPLACE INTO world_contact (session_id, person_id, name, role, company, lead_id, channel_id, handle, ours) VALUES (?,?,?,?,?,?,?,?,?)').run(id, c.person_id, c.name, c.role, c.company, c.lead_id, c.channel_id, c.handle, Number(c.ours));
     if (!c.ours) this.db.prepare('INSERT OR REPLACE INTO world_person (session_id, email, id) VALUES (?,?,?)').run(id, (c.handle ?? c.person_id).trim().toLowerCase(), c.person_id);
   }
-  private announce(id: string, c: Contact, lead: Lead | undefined): void {
+  private announce(id: string, c: Contact, lead: Lead | undefined, write: boolean): void {
     const notes = [lead?.size ? `Company size: ${lead.size}.` : '', lead?.notes ?? ''].filter(Boolean).join(' ');
     const left = this.needs(id).stages[this.engine.crm.owner(id, this.engine.sessions.get(id)!.virtual_ms).pipeline.opted_out]?.as.includes(lead?.stage ?? '');
     const prospect = { id: c.person_id, name: c.name, email: c.handle ?? c.person_id, company: c.company ?? undefined, role: c.role ?? undefined, notes: notes || undefined };
     // Stored right here too: their mail may already be waiting ahead of this event, and must find them.
     this.engine.crm.apply({ session_id: id, seq: 0 } as Parameters<Engine['crm']['apply']>[0], [{ t: 'prospect', ...prospect }], this.engine.sessions.get(id)!.virtual_ms);
-    this.engine.events.put(id, `prospect/${c.person_id}`, { type: 'prospect_added', prospect: { ...prospect, ...(left ? { opted_out: true } : { stage: this.needs(id).run?.leads_start_at }) } }, null);
+    if (write || left) this.engine.events.put(id, `prospect/${c.person_id}`, { type: 'prospect_added', prospect: { ...prospect, ...(left ? { opted_out: true } : { stage: this.needs(id).run?.leads_start_at }) } }, null);
   }
 
   /**
@@ -445,6 +447,7 @@ export class World {
       this.log('stage not sent', { run: id, stage: a.payload.stage, allowed: (schema.properties as Record<string, Json>)[p]!.enum });
       return { skipped: 'this world has no word for that stage' };
     }
+    if (a.kind === 'update_pipeline' && this.lastTold(id, a.subject, fit) === this.stageFor(id, fit, schema, String(a.payload.stage))) return { skipped: 'the record has that stage already' };
     // Our own notes are cut to what fits; a customer's mail never is.
     const args = fill(fit, schema, this.facts(id, idemKey, a, fit, schema), !['send_mail', 'publish_post'].includes(a.kind));
     const bad = this.invalid(schema, args);
@@ -497,6 +500,14 @@ export class World {
     const booked = this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='book_call' AND state='done' AND json_extract(action,'$.subject')=?").get(id, subject);
     const stage = this.engine.crm.owner(id, this.engine.sessions.get(id)!.virtual_ms).pipeline.moves.book_call;
     if (booked && stage) this.engine.outbox.enqueue(id, { kind: 'update_pipeline', subject, step: `stage/${stage}/known`, payload: { stage, known: true } }, null);
+  }
+  /** The last stage this world took from us for the record this person is on. Several people can share one. */
+  private lastTold(id: string, subject: string, fit: Fit): string | undefined {
+    const at = (fact: string): string | undefined => Object.entries(fit.args).find(([, f]) => f === fact)?.[0];
+    const [stage, lead] = [at('stage'), this.contact(id, subject)?.lead_id];
+    const rows = this.db.prepare("SELECT json_extract(action,'$.subject') who, result FROM outbox WHERE session_id=? AND kind='update_pipeline' AND state='done' AND json_extract(result,'$.args') IS NOT NULL ORDER BY seq DESC").all(id) as { who: string; result: string }[];
+    const row = rows.find((r) => r.who === subject || (lead && this.contact(id, r.who)?.lead_id === lead));
+    return row && stage ? str((JSON.parse(row.result) as { args: Json }).args[stage]) : undefined;
   }
   private tooEarly(w: WorldNeeds, error: string | undefined | null): boolean {
     return !!error && w.too_early.some((x) => error.toLowerCase().includes(x));
@@ -618,14 +629,14 @@ export class World {
   }
 
   /** Which of our requests or people an event is about, by any id in it. Only when that is certain. */
-  about(id: string, payload: unknown): { ref?: string; subject?: string; company?: string } {
+  about(id: string, payload: unknown): { ref?: string; subject?: string; company?: string; owner?: boolean } {
     const rows = idsIn(payload).flatMap((x) => {
       const ours = this.db.prepare('SELECT ref, subject FROM world_ref WHERE session_id=? AND external_id=?').all(id, x) as { ref: string; subject: string }[];
       return ours.length === 1 ? ours : [];
     });
     const only = (v: string[]): string | undefined => (new Set(v).size === 1 ? v[0] : undefined);
     const who = str((payload as Json | null)?.from_person);
-    return { ref: only(rows.map((r) => r.ref)), subject: only(rows.map((r) => r.subject)), company: (who && this.contact(id, who)?.company) || undefined };
+    return { ref: only(rows.map((r) => r.ref)), subject: only(rows.map((r) => r.subject)), company: (who && this.contact(id, who)?.company) || undefined, owner: who !== undefined && who === this.run(id)?.owner_id };
   }
 
   private client(id: string): Promise<Client> {
