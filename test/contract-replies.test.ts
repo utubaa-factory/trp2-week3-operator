@@ -80,6 +80,16 @@ describe('what deliver says', () => {
     broken = false;
     expect(await c.deliver()).toMatchObject({ event_id: 'e1', status: 'handled' });
   });
+  it('accepted: an error after the event was stored; a repeat gets this first answer, also once the work is done', async () => {
+    const c = open(); await c.begin();
+    const receive = c.engine.receive.bind(c.engine);
+    c.engine.receive = (async (f: () => Promise<unknown>) => { await receive(f as never); c.engine.receive = receive; throw new Error('disk full'); }) as typeof c.engine.receive;
+    const first = await c.deliver();
+    expect(first).toMatchObject({ event_id: 'e1', status: 'accepted' });
+    await expect.poll(() => c.engine.busy('r9')).toBe(false);
+    expect(await c.deliver()).toEqual(first);
+    expect(c.engine.db.prepare("SELECT COUNT(*) n FROM event WHERE event_key='e1'").get()).toMatchObject({ n: 1 });
+  });
   it('a repeat, also at the same moment, gets the first answer', async () => {
     const c = open(); await c.begin();
     const [a, b] = await Promise.all([c.deliver(), c.deliver()]);

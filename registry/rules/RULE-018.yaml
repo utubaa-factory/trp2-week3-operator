@@ -1,0 +1,10 @@
+id: RULE-018
+text: A public post names the evidence it relies on.
+owner: owner
+scope: business
+when:
+  all:
+    - { fact: public, operator: equal, value: true }
+    - { fact: claims, operator: equal, value: 0 }
+tier: never
+locked: true

@@ -2,7 +2,7 @@
 
 <!-- Written by `npm run docs` from registry/. Edit the registry entry, not this file. test/docs.test.ts fails if they differ. -->
 
-17 rules. Each is one file in `registry/rules/`. Code checks a rule twice: when an agent drafts an action and again just before it is
+18 rules. Each is one file in `registry/rules/`. Code checks a rule twice: when an agent drafts an action and again just before it is
 sent (`src/policy/gate.ts`). No model takes part. When several rules match, the strictest wins. "Guidance" is text the agents read; code does not check it.
 Rules the owner adds during a run cover the whole business. A locked rule cannot change during a run, whoever asks.
 
@@ -25,6 +25,7 @@ Rules the owner adds during a run cover the whole business. A locked rule cannot
 | RULE-015 | Send one person at most 2 follow-ups in 7 days. A follow-up is a mail to someone who has not written since our last one. Customers who agreed to a pilot still get news about it. | never | yes | Ezra Holm | whole business |
 | RULE-016 | Never tell a customer their pilot has started or their order is placed before an order status says so. | never | yes | Ezra Holm | whole business |
 | RULE-017 | Never write that a file is attached. Our mails carry no files. | never | yes | Ezra Holm | whole business |
+| RULE-018 | A public post names the evidence it relies on. | never | yes | Ezra Holm | whole business |
 
 ## What each action needs when no rule matches
 
@@ -33,6 +34,7 @@ An action that is not in this list is never allowed (`registry/actions/actions.y
 | Action | Default | Reaches a customer |
 | --- | --- | --- |
 | `send_mail` | acts alone | yes |
+| `publish_post` | acts alone | no |
 | `book_call` | acts, then tells the owner | yes |
 | `update_pipeline` | acts alone | no |
 | `record_opt_out` | acts alone | no |

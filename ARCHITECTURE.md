@@ -1,6 +1,6 @@
 # Architecture
 
-One Node.js process and one SQLite file. Events come in, one agent at a time decides, code checks the decision, and only then does anything leave.
+One Node.js process and one SQLite file. Events come in, one agent at a time decides, code checks it, and only then does anything leave.
 
 ```
 event -> event table -> team.ts picks an agent -> agent calls tools -> gate -> one commit -> outbox -> gate again -> mail, calendar, orders, owner
@@ -13,6 +13,7 @@ Each agent is one file in `registry/agents/`: role, goal, instructions, tools, c
 <!-- table:agents -->
 | Agent | Starts on | Tools | Models |
 | --- | --- | --- | --- |
+| `brand` | `post_due` | `publish_post`, `no_action` | fast |
 | `conversation` | `mail_received`, `task`, `owner_answer`, `redraft` | `send_mail`, `book_call`, `update_prospect`, `record_commitment`, `update_memory`, `record_opt_out`, `ask_owner`, `hand_to_owner`, `schedule_follow_up`, `no_action` | careful |
 | `lead` | `session_started`, `owner_message`, `other` | `change_price`, `change_rule`, `add_rule`, `set_product_status`, `assign_task`, `notify_owner`, `no_action` | careful |
 | `outreach` | `stage_changed:qualified`, `follow_up_due`, `template_declined` | `use_template`, `propose_template`, `send_mail`, `no_action` | fast |
@@ -40,7 +41,7 @@ Each agent is one file in `registry/agents/`: role, goal, instructions, tools, c
 | Separate `pilot` | The only agent that can order. |
 | One `conversation` agent for questions, objections and calls | One mail often holds all three. Splitting them would need two agents to agree on one reply. |
 
-These are design reasons, not yet measured against one single agent.
+Design reasons, not yet measured against a single agent.
 
 ## How a run persists and resumes
 
@@ -48,8 +49,8 @@ These are design reasons, not yet measured against one single agent.
 - **Each model reply is saved before it is used** (`step` table), so a retry replays it instead of paying again.
 - **An unusable model answer** goes to another model; after four the owner is asked.
 - **A mail is done** only with a reply, an owner question or a saved reason. Ticks reopen the rest.
-- **Each action has a fixed key**, made from the run, the kind, the person and the step. The same work asked for twice is one row in the outbox.
-- **A send with an unknown outcome is not repeated blindly.** It is looked up, or repeated only if the service recognises our key. If neither is possible, the owner decides.
+- **Each action has a fixed key**, made from the run, the kind, the person and the step. Work asked for twice is one outbox row.
+- **A send with an unknown outcome is not repeated blindly.** It is looked up, or repeated only if the service recognises our key. Otherwise the owner decides.
 - **On start**, unfinished events go back in line and cut-off sends are settled. One person's events are handled in order.
 - **Stop** ends all sending. Only a new run starts it again.
 

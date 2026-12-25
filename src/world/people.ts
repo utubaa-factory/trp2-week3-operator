@@ -17,6 +17,8 @@ const mailFirst = (list: Channel[]): Channel | undefined => list.find((c) => /ma
 /** Where one person can be reached; for someone without a channel of their own, the address we write from. */
 export const channelOf = (channels: Channel[], person: string): Channel | undefined => mailFirst(channels.filter((c) => c.owner === `person:${person}`));
 export const ourMailChannel = (channels: Channel[]): Channel | undefined => channels.find((c) => !c.owner.startsWith('person:') && c.mode === 'direct' && /mail/i.test(c.kind));
+/** Where the owner speaks to everyone. */
+export const ourPostChannel = (channels: Channel[]): Channel | undefined => channels.find((c) => !c.owner.startsWith('person:') && c.mode === 'broadcast' && /^media\b|post/i.test(c.kind));
 /** The chat the owner's side reads: the one for approvals if it says so. */
 export function teamChannel(channels: Channel[], ours: string[]): string | null {
   const chats = channels.filter((c) => /slack|chat|teams/i.test(c.kind) && c.handle && (!c.owner.startsWith('person:') || ours.includes(c.owner.slice('person:'.length))));

@@ -16,7 +16,7 @@ type Body = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
 
 /** Events only our own code may create. The same type arriving from outside is treated as unknown. */
-const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer', 'redraft', 'quote_honored', 'template_declined', 'reopened'];
+const INTERNAL = ['stage_changed', 'follow_up_due', 'task', 'owner_answer', 'redraft', 'quote_honored', 'template_declined', 'reopened', 'post_due'];
 const EXTERNAL = ['session_started', 'prospect_added', 'mail_received', 'owner_decision', 'owner_message', 'order_status'];
 
 export function typeOf(body: Body, origin: 'external' | 'internal'): string {

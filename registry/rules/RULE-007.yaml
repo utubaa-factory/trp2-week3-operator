@@ -4,7 +4,7 @@ owner: owner
 scope: business
 when:
   all:
-    - { fact: contacts_person, operator: equal, value: true }
+    - { fact: speaks_outside, operator: equal, value: true }
     - { fact: crosses_limit, operator: equal, value: true }
 tier: never
 locked: true

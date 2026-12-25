@@ -142,9 +142,9 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
         return await take(id, newest, i);
       } catch (e) {
         o.onError?.(e instanceof Error ? e.message : String(e), id);
-        // Not kept as the answer: a repeat may go better. What is stored will be worked on, the rest will not.
-        const stored = newest !== undefined && events.has(newest.id, id);
-        return { event_id: id, status: stored ? 'accepted' : 'ignored', summary: stored ? 'Stored, still working on it.' : 'An error came before this event was stored. Deliver it again.' };
+        // What is stored will be worked on, and a repeat gets this same answer. The rest is not kept: a repeat may go better.
+        if (newest && events.has(newest.id, id)) return sessions.remember(newest.id, 'deliver', id, { event_id: id, status: 'accepted', summary: 'Stored, still working on it.' });
+        return { event_id: id, status: 'ignored', summary: 'An error came before this event was stored. Deliver it again.' };
       }
     },
 

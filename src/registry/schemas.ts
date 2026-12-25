@@ -110,7 +110,7 @@ export const ruleProduct = (r: Pick<Rule, 'scope'>): string | undefined => (r.sc
 export const Actions = z
   .object({
     id: Id,
-    actions: z.record(z.object({ tier: Tier, contacts_person: z.boolean(), service: z.string(), channels: z.record(z.string()).optional(), if_yes: z.string().optional(), if_no: z.string().optional(),
+    actions: z.record(z.object({ tier: Tier, contacts_person: z.boolean(), public: z.boolean().default(false), service: z.string(), channels: z.record(z.string()).optional(), if_yes: z.string().optional(), if_no: z.string().optional(),
       /** Waits for the owner whenever a rule in force says so in words, whatever the tier. */
       asks_first: AsksFirst.optional() }).strict()),
   })
@@ -181,7 +181,7 @@ export const WorldNeeds = z
     questions: z.array(z.string().max(500)).default([]),
     distrust: z.array(z.string().min(3)).default([]),
     /** What a world with its own products and people changes in our entries. */
-    run: z.object({ delivery_channel: z.string(), leads_start_at: z.string().optional(), owner: z.record(z.unknown()).default({}), tiers: z.record(Tier).default({}), texts: z.record(z.string()).default({}), actions: z.record(Tier).default({}) }).strict().optional() })
+    run: z.object({ delivery_channel: z.string(), leads_start_at: z.string().optional(), /** Public posts written in one run, if the owner has a channel for them. */ posts: z.number().int().nonnegative().default(0), owner: z.record(z.unknown()).default({}), tiers: z.record(Tier).default({}), texts: z.record(z.string()).default({}), actions: z.record(Tier).default({}) }).strict().optional() })
   .strict()
   .refine((w) => Object.values(w.actions).every((n) => w.needs[n]), 'an action needs something that is not described');
 export type WorldNeeds = z.infer<typeof WorldNeeds>;

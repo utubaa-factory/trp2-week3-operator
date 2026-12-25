@@ -14,7 +14,7 @@ import { dataOf, errorOf, idsIn, nextPage, objectsIn, peopleIn, saidIn, str } fr
 import { readEvidence, readProducts, readRules } from './brief.ts';
 import { fill, matchTools, type Fit, type Match } from './match.ts';
 import { Lane } from './lane.ts';
-import { channelsIn, contactsIn, leadsIn, ourMailChannel, ownerIn, teamChannel, type Channel, type Contact, type Lead } from './people.ts';
+import { channelsIn, contactsIn, leadsIn, ourMailChannel, ourPostChannel, ownerIn, teamChannel, type Channel, type Contact, type Lead } from './people.ts';
 
 type Json = Record<string, unknown>;
 type Log = (msg: string, extra?: Json) => void;
@@ -249,6 +249,7 @@ export class World {
       for (const c of contacts) this.keep(id, c);
       this.db.prepare('UPDATE world_run SET learned=1, owner_id=?, slots=?, channel=?, leads=?, channels=? WHERE session_id=?').run(ownerId ?? null, times ? JSON.stringify(times) : null, teamChannel(channels, contacts.filter((c) => c.ours).map((c) => c.person_id)), JSON.stringify(leads), JSON.stringify(channels), id);
       for (const c of contacts.filter((x) => x.lead_id)) this.announce(id, c, leads.find((l) => l.id === c.lead_id)!);
+      if (has('post') && ourPostChannel(channels)) for (let n = 1; n <= (w.run?.posts ?? 0); n++) this.engine.events.put(id, `post/${n}`, { type: 'post_due' }, null, { origin: 'internal' });
     });
     this.log('business', { run: id, sells: sold.map((p) => p.id), pages: pages.map((p) => p.id), prospects: contacts.filter((c) => c.lead_id).length, ours: contacts.filter((c) => c.ours).map((c) => c.person_id), told: told.length });
     asking.later((t) => {
@@ -423,7 +424,7 @@ export class World {
         }
       },
     };
-    return { ...Object.fromEntries(['mail', 'calendar', 'pipeline', 'delivery', 'approvals'].map((n) => [n, service])), handoff };
+    return { ...Object.fromEntries(['mail', 'media', 'calendar', 'pipeline', 'delivery', 'approvals'].map((n) => [n, service])), handoff };
   }
 
   private async send({ sessionId: id, idemKey, action, signal, still }: SendInput): Promise<unknown> {
@@ -445,7 +446,7 @@ export class World {
       return { skipped: 'this world has no word for that stage' };
     }
     // Our own notes are cut to what fits; a customer's mail never is.
-    const args = fill(fit, schema, this.facts(id, idemKey, a, fit, schema), a.kind !== 'send_mail');
+    const args = fill(fit, schema, this.facts(id, idemKey, a, fit, schema), !['send_mail', 'publish_post'].includes(a.kind));
     const bad = this.invalid(schema, args);
     if (bad) throw new (w.needs[need]!.optional ? NoTool : Refused)(`${fit.tool} would not accept this: ${bad}`);
     let result = await this.call(id, fit.tool, args, { signal, still });
@@ -534,8 +535,10 @@ export class World {
     }));
     const heard = answers.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
     const why = answers.flatMap((r) => (r.status === 'rejected' ? [text(r.reason)] : []));
+    for (const [i, r] of answers.entries()) if (r.status === 'rejected') this.log(`asking ${people[i]!.person_id} failed`, { run: id, error: text(r.reason) });
     // They had their time, and asking again would keep the world busy just as long. The customer still needs an answer.
-    const late = why.some((x) => /timed out/i.test(x));
+    // Someone this run does not know will not be known a moment later either.
+    const late = why.some((x) => /timed out|persona_unknown/i.test(x));
     if (!heard.length && !late) throw new NotSent(`nobody answered${why.slice(0, 1).map((x) => `: ${x}`).join('')}`);
     const outcome = heard.length ? `The owner answered "${question}":\n${heard.join('\n')}` : `Nobody answered "${question}" in time. Do not ask it again: answer the customer with what you know, and say what is still open.`;
     if (this.engine.crm.prospect(id, a.subject)) this.engine.events.ingest(id, `asked/${idemKey}`, { type: 'owner_answer', prospect_id: a.subject, text: outcome }, null, { origin: 'internal' });
@@ -581,6 +584,7 @@ export class World {
     const asked = b.action as Action | undefined;
     const c = p && this.contact(id, p.id);
     const run = this.run(id);
+    const ours = JSON.parse(run?.channels ?? '[]') as Channel[];
     const takes = (fact: string): boolean => Object.values(fit.args).includes(fact);
     const order = (key: string): string => `order-${key.slice(0, 16)}`;
     const main = asked ?? a;
@@ -590,7 +594,7 @@ export class World {
       key: idemKey,
       person_id: this.personId(id, p), name: p?.name, company: p?.company ?? undefined, email: a.to ?? p?.email ?? undefined,
       lead: c?.lead_id ?? this.personId(id, p),
-      channel: a.kind === 'send_mail' ? c?.channel_id ?? ourMailChannel(JSON.parse(run?.channels ?? '[]') as Channel[])?.id : run?.channel ?? undefined,
+      channel: a.kind === 'send_mail' ? c?.channel_id ?? ourMailChannel(ours)?.id : a.kind === 'publish_post' ? ourPostChannel(ours)?.id : run?.channel ?? undefined,
       evidence: a.claims, content: { subject: b.subject, text: b.body, body: b.body },
       order_id: order(idemKey), start_week: b.start_week, approval_id: this.approvalOf(id, idemKey), min_price: b.min_price, min_size: b.min_size,
       title: b.subject ?? (asked && asked.kind === 'place_order' && !takes('body') ? order(String(b.action_key)) : asked ? `Approve ${asked.kind.replaceAll('_', ' ')} for ${p?.name ?? asked.subject}?` : b.question ? 'A question for you' : a.kind === 'book_call' ? `Call with ${p?.name ?? a.subject}` : undefined),

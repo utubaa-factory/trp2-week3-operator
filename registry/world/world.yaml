@@ -23,6 +23,18 @@ needs:
       evidence: [evidence_refs, evidence_ids]
       thread: [thread_id, conversation_id, in_reply_to, reply_to_id, message_id]
       key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
+  # A post for everyone on the owner's own channel.
+  post:
+    optional: true
+    verbs: [publish, post]
+    things: [media, public post]
+    not: [get, list, search, read, delete, metrics, inbox, chat]
+    must: [channel, body]
+    fields:
+      channel: [channel_id, channel]
+      body: [payload, body, text, content, message]
+      evidence: [evidence_refs, evidence_ids]
+      key: [idempotency_key, idempotency_id, dedupe_key, request_key, client_reference]
   approval:
     verbs: [request, ask, submit, create, open]
     things: [approval, approve, permission, sign-off, signoff]
@@ -152,6 +164,7 @@ needs:
 # What each of our actions needs from the world. Anything not listed stays inside the agent.
 actions:
   send_mail: mail
+  publish_post: post
   request_approval: approval
   ask_owner: approval
   notify_owner: notice
@@ -196,6 +209,7 @@ run:
   delivery_channel: factory_contract_v1
   # The owner chose these leads, so no agent guesses who is worth a mail.
   leads_start_at: qualified
+  posts: 1
   owner: { honor_old_quotes: false, follow_up: { after_hours: [] } }
   # Practice run 2: "I only decide exceptions in this channel. An order at the price in force does not need my approval unless
   # one of my rules asks for it." The gate still waits when a page, a person or a later message asks for a yes (asks_first).

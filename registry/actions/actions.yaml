@@ -7,6 +7,8 @@ id: actions
 actions:
   send_mail:
     { tier: act, contacts_person: true, service: mail, if_yes: "This exact mail goes to {who}, once.", if_no: "This mail is never sent. The agent hears your reason and may write a different one." }
+  # public: everyone can read it, so the rules about facts, prices and limits apply although it goes to no one person.
+  publish_post: { tier: act, contacts_person: false, public: true, service: media }
   book_call: { tier: act_and_tell, contacts_person: true, service: calendar }
   update_pipeline: { tier: act, contacts_person: false, service: pipeline }
   # Facts the world keeps too: who opted out, a colleague who wrote by themselves, and the owner's price in force.

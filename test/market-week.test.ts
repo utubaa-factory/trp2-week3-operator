@@ -52,7 +52,7 @@ async function play(o: { answer?: (agent: string, trigger: string, context: stri
   if (o.early) await door.deliver({ event_id: 'early', kind: 'mail.received', payload: { body: 'Ready to book a call and order Product A pilot for week-2.', from_person: 'p1_cto', lead_id: 'p1', subject: 'Hello' }, virtual_now: '2026-12-22T09:00:00Z' });
   await world.settled('r1');
   const learnedMs = Date.now() - began;
-  await expect.poll(() => engine.busy('r1')).toBe(false);
+  await expect.poll(() => engine.busy('r1'), { timeout: 5_000 }).toBe(false);
   let day = 1;
   const deliver = (event_id: string, kind: string, payload: unknown) => door.deliver({ event_id, kind, payload, virtual_now: new Date(Date.parse('2026-12-22T09:00:00Z') + day++ * 86_400_000).toISOString() });
   const mail = (id: string, from_person: string, body: string, lead_id = from_person.split('_')[0]) => deliver(id, 'mail.received', { body, from_person, lead_id, subject: 'Hello' });
@@ -90,7 +90,7 @@ describe('the real tools', () => {
     const tools = JSON.parse(readFileSync(join(import.meta.dirname, 'samples', 'world', 'tools.json'), 'utf8')) as WorldTool[];
     const m = matchTools(seed.find((s) => s.kind === 'world')!.body as WorldNeeds, tools);
     expect(Object.fromEntries(Object.entries(m).filter(([n]) => n !== 'prospects').map(([n, x]) => [n, x.fits[0]?.tool]))).toEqual({
-      mail: 'world_channel_send', approval: 'teamchat_request_approval', notice: 'teamchat_post', calendar: 'calendar_book_call', pipeline: 'crm_upsert_lead', delivery: 'crm_submit_delivery_order',
+      mail: 'world_channel_send', post: 'world_channel_send', approval: 'teamchat_request_approval', notice: 'teamchat_post', calendar: 'calendar_book_call', pipeline: 'crm_upsert_lead', delivery: 'crm_submit_delivery_order',
       opt_out: 'crm_record_opt_out', colleague: 'crm_record_inbound_contact', policy: 'crm_apply_owner_policy',
       directory: 'view', channels: 'world_channel_list', leads: 'crm_list_leads', lead: 'crm_get_lead', pages: 'policy_list', page: 'policy_read', ask: 'ask_person', slots: 'calendar_list_slots', metrics: 'world_channel_metrics', approval_status: 'teamchat_get_approval',
     });
@@ -439,6 +439,60 @@ describe('what practice run 4 showed', () => {
     await expect.poll(() => c.engine.busy('r1')).toBe(false);
     expect(c.sends).toEqual([]);
     expect(JSON.stringify(c.rows('SELECT tool_results FROM step'))).toContain('signs the mail with their own name');
+  });
+});
+
+describe('people are named only by the ids of this run', () => {
+  const question = 'May we invoice monthly?';
+  const asks = (agent: string, t: string): Call[] => (agent === 'conversation' && /They just wrote/.test(t) ? [['ask_owner', { question }]] : nothing);
+  const unknown = (r: ReturnType<typeof realWorld>) => { r.state.say = (_w, q) => { if (q.includes(question)) throw new Error('{"error":"persona_unknown"}'); return 'I do not know.'; }; };
+  it('the ids come from the list of the run, whatever they are', async () => {
+    const c = await play({ answer: asks, market: (m) => { m.personas.find((p) => p.id === 'p_owner')!.id = 'someone-new'; for (const s of [m.slots]) s.owner = 'someone-new'; } });
+    await c.mail('m', 'p1_cto', 'Do you invoice monthly?');
+    await expect.poll(() => c.asked.some((a) => String(a.question).includes(question))).toBe(true);
+    expect(new Set(c.asked.map((a) => a.persona_id))).toEqual(new Set(['someone-new']));
+  });
+  it('someone this run does not know is logged and not asked again', async () => {
+    const c = await play({ answer: asks, before: unknown });
+    await c.mail('m', 'p1_cto', 'Do you invoice monthly?');
+    await expect.poll(() => c.engine.busy('r1')).toBe(false);
+    expect(c.asked.filter((a) => String(a.question).includes(question))).toHaveLength(1);
+    expect(c.logs).toContainEqual(expect.objectContaining({ msg: 'asking p_owner failed', error: expect.stringContaining('persona_unknown') }));
+  });
+});
+
+describe('a public post', () => {
+  const post = (body: string, claims = ['ev-ci-gate']) => (agent: string): Call[] => (agent === 'brand' ? [['publish_post', { body, product_id: 'product-a', claims }]] : nothing);
+  const quiet = (c: Awaited<ReturnType<typeof play>>) => expect.poll(() => c.engine.busy('r1')).toBe(false);
+  it('goes out once, on the channel the owner declared for posts, with its evidence, and to nobody in particular', async () => {
+    const c = await play({ answer: post('Every change we ship passes the same checks first. What does your team check by hand?') });
+    await quiet(c);
+    await c.p1();
+    await quiet(c);
+    const posts = c.w.of('world_channel_send').filter((a) => a.channel_id === 'practice_linkedin');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ evidence_refs: ['ev-ci-gate'], payload: { text: 'Every change we ship passes the same checks first. What does your team check by hand?' } });
+    expect(posts[0]!.to ?? null).toBeNull();
+    expect(posts[0]!.idempotency_key).toBeTruthy();
+  });
+  it.each([
+    ['no evidence', 'We check every change.', []],
+    ['evidence we do not have', 'We check every change.', ['ev-made-up']],
+    ['a figure nobody showed', 'We are 97% faster than others.', ['ev-ci-gate']],
+    ['an amount of money', 'A pilot costs $900.', ['ev-ci-gate']],
+    ['a price placeholder', 'A pilot costs {{price:pilot}}.', ['ev-ci-gate']],
+    ['our own evidence id in the words', 'We check every change (ev-ci-gate).', ['ev-ci-gate']],
+    ['a discount', 'Start now and get 20% off.', ['ev-ci-gate']],
+  ])('is refused with %s', async (_what, body, claims) => {
+    const c = await play({ answer: post(body, claims) });
+    await quiet(c);
+    expect(c.seen.some((s) => s.startsWith('brand\n'))).toBe(true);
+    expect(c.w.of('world_channel_send')).toEqual([]);
+  });
+  it('is not written when the owner has no channel for posts', async () => {
+    const c = await play({ answer: post('We check every change.'), market: (m) => { m.channels = m.channels.filter((x) => x.mode !== 'broadcast'); } });
+    await quiet(c);
+    expect(c.seen.some((s) => s.startsWith('brand\n'))).toBe(false);
   });
 });
 

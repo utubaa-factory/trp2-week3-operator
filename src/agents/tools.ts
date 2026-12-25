@@ -218,6 +218,21 @@ export const TOOLBOX: Record<string, Tool> = {
       return { ok: true, message: 'waiting for the owner to approve the wording', effect: { actions: [{ kind: 'approve_template', subject: t.id, step: t.id, claims: t.claims, payload: { template: t, purpose: t.purpose, subject: t.subject, body: t.body } }, mail] } };
     },
   }),
+  publish_post: def({
+    description: "Publish one post on the owner's public channel. Everyone can read it, and it cannot be taken back.",
+    input: z.object({
+      body: text(1500).describe('no price, no discount and no customer: a post stays up when these change'),
+      product_id: z.string(),
+      claims: z.array(z.string()).min(1).describe('ids of the evidence entries the post relies on'),
+    }),
+    single: true,
+    run: (ctx, i) => {
+      if (/\{\{|\}\}/.test(i.body)) return refuse('a post has no placeholders and states no price');
+      const id = i.claims.find((c) => i.body.includes(c));
+      if (id) return refuse(`readers do not know what "${id}" is; say what it shows, and list the id only in claims`);
+      return act(ctx, { kind: 'publish_post', subject: 'public', step: ctx.event.event_key, product_id: i.product_id, claims: i.claims, payload: { body: withoutFarewell(i.body) } });
+    },
+  }),
   book_call: def({
     description: 'Book a call between this prospect and the owner.',
     input: z.object({ when: text(100).describe('one of the open times in the context, exactly as written; if none are listed, the time they proposed, ISO 8601 if known'), about: text(300) }),
@@ -416,7 +431,7 @@ export const TOOLBOX: Record<string, Tool> = {
       const id = `OWNER-${sha256([ctx.event.event_key, i.text]).slice(0, 8)}`;
       const when = {
         all: [
-          { fact: 'contacts_person', operator: 'equal', value: true },
+          { fact: 'speaks_outside', operator: 'equal', value: true },
           { any: i.mentions.map((value) => ({ fact: 'text', operator: 'contains', value })) },
         ],
       };

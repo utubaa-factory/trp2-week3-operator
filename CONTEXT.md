@@ -8,13 +8,14 @@ The code is `src/agents/context.ts`; the recipes are in `registry/agents/`.
 Tokens per source. "–" means the agent does not get that source.
 
 <!-- table:budgets -->
-| Agent | offer | rules | prospect | commitments | thread | owner | pipeline | templates | Sum |
+| Agent | owner | offer | rules | prospect | commitments | thread | pipeline | templates | Sum |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `conversation` | 1500 | 900 | 800 | 500 | 2500 | – | – | – | 6200 |
-| `lead` | 1500 | 1200 | – | – | – | 300 | 800 | – | 3800 |
-| `outreach` | 1500 | 900 | 600 | 400 | 900 | – | – | 1200 | 5500 |
-| `pilot` | 1500 | 900 | 800 | 500 | 1500 | – | – | – | 5200 |
-| `research` | 1500 | – | 600 | – | – | – | – | – | 2100 |
+| `brand` | 300 | 1500 | 1200 | – | – | – | – | – | 3000 |
+| `conversation` | – | 1500 | 900 | 800 | 500 | 2500 | – | – | 6200 |
+| `lead` | 300 | 1500 | 1200 | – | – | – | 800 | – | 3800 |
+| `outreach` | – | 1500 | 900 | 600 | 400 | 900 | – | 1200 | 5500 |
+| `pilot` | – | 1500 | 900 | 800 | 500 | 1500 | – | – | 5200 |
+| `research` | – | 1500 | – | 600 | – | – | – | – | 2100 |
 <!-- /table -->
 
 The role, the instructions, the trigger and the tool descriptions come on top. A token is estimated as four characters. With every model turn we save each source's hash, estimated size, budget and number of items left out, next to the provider's own token count (`manifest` in the `step` table).

@@ -162,7 +162,8 @@ export class Gate {
     const evidence = new Set(scope.flatMap((p) => p.body.evidence.map((x) => x.id)));
     const text = plain(strings(action.payload).join('\n'));
     if (action.draft !== undefined && action.payload.body !== render(action.draft, action.quotes)) verdicts.push({ tier: 'never', reason: 'the text does not match its draft and prices' });
-    const money = def.contacts_person ? moneyIn(this.ownWords(action), scope.flatMap((p) => p.body.evidence.map((x) => x.claim)).join('\n')) : [];
+    const speaks = def.contacts_person || def.public;
+    const money = speaks ? moneyIn(this.ownWords(action), scope.flatMap((p) => p.body.evidence.map((x) => x.claim)).join('\n')) : [];
     const known = new Set(figuresIn(scope.flatMap((p) => [...p.body.prices.map((x) => x.terms), ...p.body.evidence.map((x) => x.claim)]).join('\n')));
     const owner = this.registry.current(sessionId, 'owner', nowMs)[0]?.body;
     const crossing = crossesLimit(text, scope.flatMap((p) => p.body.limits.flatMap((l) => l.terms)));
@@ -172,13 +173,16 @@ export class Gate {
       // A discount has its own rule and goes to the owner; it is not a performance claim.
       unsupported_figures: figuresIn(text.replace(DISCOUNT, '')).filter((f) => !known.has(f)).length,
       kind: action.kind,
-      says_started: def.contacts_person && states(text, owner?.pipeline.start_news),
-      says_attached: def.contacts_person && states(text, owner?.attachment_news),
+      says_started: speaks && states(text, owner?.pipeline.start_news),
+      says_attached: speaks && states(text, owner?.attachment_news),
       order_confirmed: this.db.prepare("SELECT 1 FROM event WHERE session_id=? AND origin='external' AND json_extract(body,'$.type')='order_status' AND json_extract(body,'$.prospect_id')=?").get(sessionId, action.subject) !== undefined,
       prospect_stage: (this.db.prepare('SELECT stage FROM prospect WHERE session_id=? AND id=?').get(sessionId, action.subject) as { stage: string } | undefined)?.stage ?? '',
       template_approved: action.kind === 'send_mail' && this.templates.covers(sessionId, action, nowMs),
       unclear: action.payload.unclear === true,
       contacts_person: def.contacts_person,
+      public: def.public,
+      speaks_outside: speaks,
+      claims: action.claims.length,
       contacts_last_24h: def.contacts_person ? this.recentContacts(sessionId, action, nowMs) : 0,
       follow_ups_last_7d: action.kind === 'send_mail' && action.to && !answering ? this.followUps(sessionId, action, nowMs) : 0,
       recipient_opted_out:

@@ -4,6 +4,6 @@ owner: owner
 scope: business
 when:
   all:
-    - { fact: contacts_person, operator: equal, value: true }
+    - { fact: speaks_outside, operator: equal, value: true }
     - { fact: mentions_discount, operator: equal, value: true }
 tier: wait_for_owner
