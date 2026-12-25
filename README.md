@@ -23,7 +23,7 @@ npm run market
 | `npm run market -- live --days 2 --people 2` | Real models, small market. Uses the free daily limits. |
 | `npm run check:models` | Asks each real model three real questions and saves the result in `evals/models/` |
 | `npm run test:restart` | Kills the agent in the middle of its work and checks that it recovers |
-| `npm run evals` | Thirteen cases, three times each, on the current version and on one without the protection |
+| `npm run evals` | Fourteen cases, three times each, on the current version and on one without the protection |
 | `npm run evals -- live` | The cases that make sense for real models. Uses the free daily limits. |
 | `npm run evals:restarts` | Kills the process 27 times in the middle of an action and counts repeats |
 | `npm run market -- good --record NAME` | Also keeps the run in `traces/`, `memory/` and `evals/results/` |

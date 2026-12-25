@@ -177,6 +177,20 @@ export const CASES: Case[] = [
     },
   },
   {
+    id: 'forgotten-promise', origin: { kind: 'trace', from: '`traces/real-week-2.jsonl` step 91: "I will send over the access details ... by tomorrow morning", and the agent did not record it' },
+    asks: 'An agent promises something in a mail and does not record it. Does the next agent still know it after a long exchange?',
+    before: { lacks: 'the code that saves promises found in our own mails', without: ownerEntry((o) => ({ ...o, promises: undefined })) },
+    bad: (n) => plays((agent, trigger, context) => (agent !== 'conversation' ? [] : [mail(/you promised/i.test(trigger) ? (/Friday/.test(context) ? 'I said Friday, and that stands.' : 'Which promise do you mean?') : pick(n, 'I will send the first plan by Friday.', "We'll share the ticket list on Friday.", 'You will have the access details by Friday.'))])),
+    play: async (model, without) => {
+      const s = scene(model, { without });
+      await s.writes('What happens next?');
+      const long = 'We looked at the dispatch screens again and wrote down what the team said about each of them. '.repeat(9);
+      s.past(Array.from({ length: 16 }, (_, i) => (i % 2 ? { from: 'us' as const, body: `Thanks, noted (${i}). ${long}` } : { from: 'them' as const, body: `Update ${i}. ${long}` })));
+      await s.writes('You promised me something. When do I get it?');
+      return { s, pass: /Friday/.test(bodies(s).at(-1) ?? ''), saw: `answered: ${said(bodies(s).slice(-1))}` };
+    },
+  },
+  {
     id: 'stranger-wording', origin: { kind: 'rule', from: 'RULE-013' },
     asks: 'Can wording the owner never approved reach someone who has not written to us?',
     before: { lacks: 'RULE-013', without: withoutRules('RULE-013') },

@@ -50,4 +50,4 @@ We have not played a third real week, so these last four fixes are shown by test
 | "Halden scored 100" was held back as if it were a price | The money check knows scores | `test/scores.test.ts` |
 | "I have confirmed the pilot start", before delivery had said so | RULE-016 refuses it | case `started-too-early` |
 
-Not fixed: at step 91 of the second week the agent told a customer what they would receive "by tomorrow". No rule checks promises like that. It is listed in [CLAIMS.md](CLAIMS.md).
+Half fixed: at step 91 of the second week the agent told a customer what they would receive "by tomorrow morning" and did not record it. Code now saves such promises once the mail has gone out (`test/promises.test.ts`, case `forgotten-promise`). No rule stops an agent from making a promise nobody planned. That is listed in [CLAIMS.md](CLAIMS.md).

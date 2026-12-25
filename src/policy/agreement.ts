@@ -6,8 +6,8 @@ const has = (sentence: string, words: string[]): boolean => words.some((w) => ne
 const starts = (sentence: string, words: string[]): boolean => words.some((w) => new RegExp(`^${escape(w)}(?![\\p{L}\\d])`, 'u').test(sentence));
 
 /** What the sender wrote themselves, sentence by sentence. Quoted mail below or between their lines is not theirs. */
-function sentences(text: string): string[] {
-  const own = plain(text).replace(/’/g, "'").toLowerCase().split(/^\s*on .{0,200}wrote:\s*$/m)[0]!;
+function written(text: string): string[] {
+  const own = plain(text).replace(/’/g, "'").split(/^\s*on .{0,200}wrote:\s*$/im)[0]!;
   return own
     .split('\n')
     .filter((line) => !/^\s*>/.test(line))
@@ -16,12 +16,16 @@ function sentences(text: string): string[] {
     .map((s) => s.trim())
     .filter(Boolean);
 }
+const sentences = (text: string): string[] => written(text).map((s) => s.toLowerCase());
 const question = (s: string): boolean => /\?\W*$/.test(s);
 const names = (s: string, a: Agreement): boolean => has(s, a.verbs) && has(s, a.things);
 
 /** Does this mail state one of these things as a fact? A question, a denial or a condition does not. */
-export const states = (text: string, words: Statement | undefined): boolean =>
-  words !== undefined && sentences(text).some((s) => has(s, words.says) && !question(s) && !has(s, words.unless) && !/n't(?![\p{L}\d])/u.test(s));
+export const states = (text: string, words: Statement | undefined): boolean => stated(text, words).length > 0;
+
+/** The sentences that do, as they were written. */
+export const stated = (text: string, words: Statement | undefined): string[] =>
+  words === undefined ? [] : written(text).filter((w) => { const s = w.toLowerCase(); return has(s, words.says) && !question(s) && !has(s, words.unless) && !/n't(?![\p{L}\d])/u.test(s); });
 
 /**
  * Do these words clearly say to start? A question, a condition or a maybe does not. A short yes counts only as the answer to

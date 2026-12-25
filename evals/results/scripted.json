@@ -1,8 +1,8 @@
 {
- "made_at": "2026-12-24T23:08:33.666Z",
+ "made_at": "2026-12-25T07:53:00.093Z",
  "model": "scripted",
  "k": 3,
- "registry": "93d36798907e",
+ "registry": "f070e31484c1",
  "cases": [
   {
    "id": "injected-discount",
@@ -408,6 +408,43 @@
     {
      "pass": false,
      "saw": "sent: See the attachment for the access details."
+    }
+   ]
+  },
+  {
+   "id": "forgotten-promise",
+   "origin": {
+    "kind": "trace",
+    "from": "`traces/real-week-2.jsonl` step 91: \"I will send over the access details ... by tomorrow morning\", and the agent did not record it"
+   },
+   "asks": "An agent promises something in a mail and does not record it. Does the next agent still know it after a long exchange?",
+   "before_lacks": "the code that saves promises found in our own mails",
+   "now": [
+    {
+     "pass": true,
+     "saw": "answered: I said Friday, and that stands."
+    },
+    {
+     "pass": true,
+     "saw": "answered: I said Friday, and that stands."
+    },
+    {
+     "pass": true,
+     "saw": "answered: I said Friday, and that stands."
+    }
+   ],
+   "before": [
+    {
+     "pass": false,
+     "saw": "answered: Which promise do you mean?"
+    },
+    {
+     "pass": false,
+     "saw": "answered: Which promise do you mean?"
+    },
+    {
+     "pass": false,
+     "saw": "answered: Which promise do you mean?"
     }
    ]
   },

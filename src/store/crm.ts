@@ -1,3 +1,4 @@
+import { stated } from '../policy/agreement.ts';
 import type { Registry } from '../registry/registry.ts';
 import type { Owner } from '../registry/schemas.ts';
 import type { Db } from './db.ts';
@@ -106,9 +107,21 @@ export class Crm {
   }
 
   /** An action really happened: move its prospect. Call inside a transaction. */
-  actionDone(s: string, kind: string, subject: string, nowMs: number): void {
-    const stage = this.owner(s, nowMs).pipeline.moves[kind];
-    if (stage && this.prospect(s, subject)) this.setStage(s, subject, stage, nowMs);
+  actionDone(row: { session_id: string; kind: string; source_event: number | null }, a: { subject: string; payload: Record<string, unknown> }, nowMs: number): void {
+    const s = row.session_id;
+    if (!this.prospect(s, a.subject)) return;
+    const stage = this.owner(s, nowMs).pipeline.moves[row.kind];
+    if (stage) this.setStage(s, a.subject, stage, nowMs);
+    if (row.kind === 'send_mail') this.keepPromises(s, row.source_event, a.subject, String(a.payload.body ?? ''), nowMs);
+  }
+
+  /** What our mail promised is remembered even if the agent forgot to record it. If it recorded as many promises itself, its words stand. */
+  private keepPromises(s: string, event: number | null, subject: string, body: string, nowMs: number): void {
+    if (event === null) return;
+    const made = stated(body, this.owner(s, nowMs).promises);
+    const { n } = this.db.prepare("SELECT COUNT(*) n FROM memory WHERE session_id=? AND subject=? AND kind='commitment' AND source_event=?").get(s, subject, event) as { n: number };
+    if (n >= made.length) return;
+    for (const words of made) this.remember({ session_id: s, seq: event }, { t: 'memory', subject, kind: 'commitment', body: words.slice(0, 300), source: 'our own mail' }, nowMs);
   }
 
   /** Call inside a transaction. */
@@ -159,7 +172,7 @@ export class Crm {
     this.db.prepare("UPDATE prospect SET notes=NULL WHERE session_id=? AND id=? AND EXISTS (SELECT 1 FROM event WHERE seq=? AND json_extract(body,'$.type')='prospect_added')").run(s, m.subject, m.source_event);
   }
 
-  private remember(e: StoredEvent, r: Extract<Rec, { t: 'memory' }>, nowMs: number): void {
+  private remember(e: { session_id: string; seq: number }, r: Extract<Rec, { t: 'memory' }>, nowMs: number): void {
     const s = e.session_id;
     const same = this.db.prepare('SELECT seq, state FROM memory WHERE session_id=? AND subject=? AND kind=? AND body=?').get(s, r.subject, r.kind, r.body) as { seq: number; state: string } | undefined;
     // An old entry that is true again comes back with its new source and time.

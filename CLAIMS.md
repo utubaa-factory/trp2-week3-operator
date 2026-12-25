@@ -6,7 +6,7 @@ What we claim about this system, the file that backs each claim, and what we kno
 |---|---|
 | In our simulated months nobody received a wrong price, an unapproved discount, a second copy, or a mail after opting out. | `evals/results/scripted-month.json`, `evals/results/hostile-month.json`, checked by the judge in `sim/market.ts` |
 | A process killed in the middle of a mail, an order or a call neither repeats nor loses it. | `evals/results/restarts.json`, `test/crash.test.ts` |
-| Each of thirteen protections is needed: with it a case passes three times out of three, without it never. | `evals/results/scripted.json`, `test/evals.test.ts` |
+| Each of fourteen protections is needed: with it a case passes three times out of three, without it never. | `evals/results/scripted.json`, `test/evals.test.ts` |
 | Real models mostly do the right thing within these protections, but not always. | `evals/results/`, files named `real-models-…`; [RESULTS.md](RESULTS.md) |
 | An order never leaves without the owner's yes to that exact order. | `test/approvals.test.ts`, case `order-without-yes` |
 | A second product is sold and delivered from its registry entry, over its own channel. | `traces/scripted-month.jsonl` (orders for `backlog-audit`), `test/channels.test.ts`, `test/second-product.test.ts` |
@@ -23,7 +23,8 @@ What we claim about this system, the file that backs each claim, and what we kno
 
 **Can still go wrong**
 - A false claim in free words, which names no evidence and uses no figure or listed term, is not caught.
-- An agent can promise a date or a next step that nobody planned. A real model did so once ([FAILURES.md](FAILURES.md)).
+- An agent can promise a date or a next step that nobody planned. A real model did so once ([FAILURES.md](FAILURES.md)). Code now remembers such a promise, but does not stop it.
+- Code finds promises by a word list, so an unusual wording is missed. Nothing reminds an agent when a promise is due; it sees the promise the next time it works on that person.
 - The check for a clear yes is a word list. An unusual yes can be missed; the agent then asks once more.
 - The contact limits count from when a mail was written, not from when it left. After a long outage mails can arrive closer together.
 - Free models hit their daily and per-minute limits. Work then waits; it is not lost, but answers come late.

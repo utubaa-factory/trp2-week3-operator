@@ -45,6 +45,10 @@ pipeline:
 attachment_news:
   says: [attached, attachment, attachments, attaching, enclosed]
   unless: [if, not, never, no, cannot, without, you attached, your attachment, your attachments]
+# Our own sentences that promise something. Code saves them once the mail has gone out, if the agent did not record them.
+promises:
+  says: [i will, i'll, we will, we'll, i am going to, i'm going to, we are going to, we're going to, you will have, you'll have, you will get, you'll get, you will receive, you'll receive]
+  unless: [not, never, no longer, will need, i'll need, we'll need, be happy to, be glad to]
 follow_up: { after_hours: [72, 168] }
 # Learning: a chance is written down when someone enters a stage, and scored by what then happened. Priors are guesses.
 forecasts: { target: call_booked, within_days: 14, prior_weight: 5, prior: { qualified: 0.2, contacted: 0.2, replied: 0.5 } }

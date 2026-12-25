@@ -96,7 +96,7 @@ export class Engine {
     this.crm = new Crm(db, this.registry, this.events);
     const gate = new Gate(db, this.registry);
     this.templates = gate.templates;
-    this.outbox = new Outbox(db, gate, retry, (row, a, at) => this.crm.actionDone(row.session_id, row.kind, a.subject, at), (row, a, old) => this.priceChanged(row, a, old),
+    this.outbox = new Outbox(db, gate, retry, (row, a, at) => this.crm.actionDone(row, a, at), (row, a, old) => this.priceChanged(row, a, old),
       (row, a, at) => explain(db, this.registry, this.crm, row, a, at));
     this.services = { registry: this.registryService(), ...o.services };
     this.handler = o.handler?.(this);

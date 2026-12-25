@@ -69,7 +69,7 @@ No agent sees secrets, world tokens or another agent's reasoning. No agent choos
 
 We do not summarise with a model, because a summary can drop a promise. Old mails leave the prompt from the oldest end and stay in the database. Promises are saved on their own when they are made and are always shown in full, so a promise from message 12 is still there at message 40.
 
-This depends on the agent calling `record_commitment` when it promises something. A promise it makes without recording is lost once that mail is cut.
+The agent records a promise with `record_commitment`. If it forgets, code finds the promise in our own mail once that mail has gone out, by the words listed under `promises` in `registry/owner/owner.yaml`. An unusual wording can still be missed, and is then lost once that mail is cut.
 
 ## Known limits
 
