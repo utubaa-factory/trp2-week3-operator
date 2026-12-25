@@ -5,6 +5,7 @@ import { asksToStop, team } from '../src/agents/team.ts';
 import { Engine } from '../src/engine.ts';
 import { operatorTools } from '../src/frontdoor/contract.ts';
 import type { Model } from '../src/model/model.ts';
+import { render } from '../src/policy/prices.ts';
 import { clearlyAgrees } from '../src/policy/agreement.ts';
 import type { Owner, WorldNeeds } from '../src/registry/schemas.ts';
 import { openDb } from '../src/store/db.ts';
@@ -25,10 +26,10 @@ const agree: Call[] = [['update_prospect', { stage: 'pilot_agreed', product_id: 
 const handOver: Call[] = [['hand_to_owner', { reason: 'Needs an air-gapped on-prem deployment, which we do not offer.' }], ['send_mail', { subject: 'Your question', body: 'We do not offer an air-gapped or on-prem deployment. Samira will look at your case.', product_id: 'product-a' }]];
 const usual = (agent: string, t: string): Call[] => (agent !== 'conversation' ? (agent === 'pilot' && /pilot_agreed/.test(t) ? [['place_order', { product_id: 'product-a', request: 'A pilot from week 2.', start_week: 'week-2' }]] : nothing) : /order Product A/.test(t) ? agree : /air-gapped/.test(t) ? handOver : nothing);
 
-async function play(o: { answer?: (agent: string, trigger: string, context: string) => Call[]; market?: (m: Market) => void; before?: (r: ReturnType<typeof realWorld>) => void; waitMs?: number; questionsMs?: number; firstWaitMs?: number; early?: boolean; products?: unknown } = {}) {
+async function play(o: { answer?: (agent: string, trigger: string, context: string) => Call[]; market?: (m: Market) => void; before?: (r: ReturnType<typeof realWorld>) => void; waitMs?: number; questionsMs?: number; firstWaitMs?: number; askMs?: number; early?: boolean; products?: unknown } = {}) {
   const real = realWorld(o.market);
   o.before?.(real);
-  const w = await fakeWorld(real.tools);
+  const w = await fakeWorld(real.tools, { serial: true });
   closing.push(w.close);
   const seen: string[] = [];
   const model: Model = {
@@ -39,7 +40,7 @@ async function play(o: { answer?: (agent: string, trigger: string, context: stri
     },
   };
   const db = openDb(':memory:');
-  const world = new World(db, { retryMs: 20, lookMs: 50, questionsMs: o.questionsMs, firstWaitMs: o.firstWaitMs });
+  const world = new World(db, { retryMs: 20, lookMs: 50, questionsMs: o.questionsMs, firstWaitMs: o.firstWaitMs, askMs: o.askMs });
   const engine = new Engine(db, { seed, handler: team(model), services: world.services(), mayWrite: (s) => world.ready(s), mayHandle: (s) => world.known(s), retry: { maxAttempts: 10, baseMs: 20, capMs: 50 } });
   world.attach(engine);
   engine.start(5);
@@ -324,13 +325,6 @@ describe('what practice run 2 showed', () => {
     await expect.poll(() => c.seen.some((s) => s.includes('Week 2 is full. Offer week 4.')), { timeout: 3_000 }).toBe(true);
     expect(c.orders).toEqual({});
   });
-  it('slow people are asked side by side, so every question is heard before the first mail is handled', async () => {
-    const c = await play({ before: (r) => { r.state.say = async (_w, q) => { await new Promise((ok) => setTimeout(ok, 150)); return /already full/.test(q) ? 'Week 3 is full.' : `About ${q}`; }; } });
-    const rules = c.rows("SELECT body FROM registry_version WHERE kind='rules'").map((r) => String(r.body)).join();
-    expect(rules).toContain('Week 3 is full.');
-    expect(c.learnedMs).toBeLessThan(1_200);
-    expect(c.asked).toHaveLength(11);
-  });
   it('an answer that comes too late to wait for still becomes a rule, and holds back orders if it says so', async () => {
     const c = await play({ questionsMs: 100, before: (r) => { r.state.say = async (_w, q) => { if (!/written approval/.test(q)) return 'Hm.'; await new Promise((ok) => setTimeout(ok, 500)); return 'All pilot orders require approval from me first.'; }; } });
     await expect.poll(() => JSON.stringify(c.rows("SELECT body FROM registry_version WHERE kind='rules'"))).toContain('All pilot orders require approval');
@@ -359,7 +353,64 @@ describe('what practice run 2 showed', () => {
   });
 });
 
+describe('what practice run 3 showed: the world does one call at a time', () => {
+  const slow = (ms: number, say = 'Hm.') => (r: ReturnType<typeof realWorld>): void => { r.state.say = async () => { await new Promise((ok) => setTimeout(ok, ms)); return say; }; };
+  const settle = (c: Awaited<ReturnType<typeof play>>) => expect.poll(() => c.engine.busy('r1'), { timeout: 5_000 }).toBe(false);
+
+  it('slow people never hold up a customer for longer than one question', async () => {
+    const c = await play({ questionsMs: 100, before: slow(300) });
+    const from = Date.now();
+    await c.p1();
+    await settle(c);
+    expect(Date.now() - from).toBeLessThan(1_500); // eleven questions would take 3,300
+    expect(Object.values(c.bookings)).toHaveLength(1);
+    expect(Object.values(c.orders)).toHaveLength(1);
+    expect(c.asked.length).toBeLessThan(6);
+  });
+  it('every question is asked once in the quiet moments, and the first is their own', async () => {
+    const c = await play({ questionsMs: 50, before: slow(60) });
+    await expect.poll(() => c.asked.length, { timeout: 5_000 }).toBe(11);
+    await new Promise((ok) => setTimeout(ok, 200));
+    expect(new Set(c.asked.map((a) => a.question)).size).toBe(11);
+    expect(c.asked).toHaveLength(11);
+    expect(c.asked[0]!.question).toBe('What mechanics does this rehearsal test?');
+  });
+  it('a question that takes too long is not asked again', async () => {
+    const c = await play({ questionsMs: 50, askMs: 100, before: (r) => { r.state.say = async (_w, q) => { await new Promise((ok) => setTimeout(ok, /discount/i.test(q) ? 250 : 5)); return 'Hm.'; }; } });
+    await expect.poll(() => c.asked.length, { timeout: 5_000 }).toBe(11);
+    expect(c.asked.filter((a) => /discount/i.test(a.question))).toHaveLength(1);
+  });
+  it('the open times are known before the first mail is handled, however slow the people are', async () => {
+    const c = await play({ questionsMs: 50, before: slow(300) });
+    await c.p1();
+    expect(c.seen.find((s) => s.startsWith('conversation'))).toContain('p-d3-1000');
+  });
+  it('a question to the owner that nobody answers in time comes back to the agent instead of being asked again', async () => {
+    const c = await play({
+      questionsMs: 50, askMs: 100,
+      before: (r) => { r.state.say = async (_w, q) => { if (/invoice/.test(q)) await new Promise((ok) => setTimeout(ok, 250)); return 'Hm.'; }; },
+      answer: (a, t) => (a !== 'conversation' ? nothing : /[Nn]obody/.test(t) ? handOver : [['ask_owner', { question: 'Do we invoice monthly?' }]]),
+    });
+    await c.mail('m', 'p1_cto', 'Do you invoice monthly?');
+    await expect.poll(() => c.sends.length, { timeout: 5_000 }).toBe(1);
+    expect(c.asked.filter((a) => /invoice/.test(a.question))).toHaveLength(1);
+  });
+  it('the CRM hears of an order a moment late: the stage is set once it does', async () => {
+    let early = 2;
+    const c = await play({ before: (r) => { const t = r.tools.find((x) => x.name === 'crm_upsert_lead')!; const run = t.run; t.run = (a) => { if (a.stage === 'pilot_ordered' && early-- > 0) throw new Error('{"detail":"pilot_ordered requires submit_delivery_order","error":"invalid_stage_transition"}'); return run(a); }; } });
+    await c.p1();
+    await settle(c);
+    expect(c.leads.p1!.stage).toBe('pilot_ordered');
+  });
+  it('a mail redrafted at the new price goes out without asking: the owner set that price', async () => {
+    const c = await play();
+    await c.deliver('chg', 'owner.changed', { new_pilot_price_cents: 450000, new_rule: 'Product A pilot price is $4,500.', product_id: 'product-a' });
+    expect(c.engine.registry.one('r1', 'rules', 'RULE-010', 1e15)).toMatchObject({ tier: 'act_and_tell' });
+  });
+});
+
 describe('plain words', () => {
+  it.each([['We start at {{price:pilot}} pilot.', 'We start at $4,000 for the pilot.'], ['{{price:pilot}} for the pilot, today', '$4,000 for the pilot, today'], ['It is {{price:pilot}}. Pilot work starts soon.', 'It is $4,000 for the pilot. Pilot work starts soon.']])('says it once: %s', (t, want) => expect(render(t, [{ product_id: 'a', price_id: 'pilot', amount: 4000, says: 'for the pilot', terms: '', version: '' }])).toBe(want));
   const a = (seed.find((s) => s.kind === 'owner')!.body as Owner).pipeline.agreement;
   it.each(['Ready to book a call and order Product A pilot for week-2.', 'We are ready to order the pilot.'])('agrees: %s', (t) => expect(clearlyAgrees(t, null, a)).toBe(true));
   it.each(['Ready to book a call about the pilot.', "Let's book a call and then see about the pilot.", 'Ready to book a call and discuss the pilot order.'])('does not: %s', (t) => expect(clearlyAgrees(t, null, a)).toBe(false));

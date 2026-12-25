@@ -174,7 +174,7 @@ const Need = z
 export type Need = z.infer<typeof Need>;
 /** How to recognise the tools of a world we have not seen, and which need each action has. */
 export const WorldNeeds = z
-  .object({ id: Id, retryable: z.array(z.string()), needs: z.record(Need), actions: z.record(z.string()),
+  .object({ id: Id, retryable: z.array(z.string()), too_early: z.array(z.string()).default([]), needs: z.record(Need), actions: z.record(z.string()),
     /** Our stages in the world's words, the best first, and the reason we give. */
     stages: z.record(z.object({ as: z.array(z.string()), reason: z.string() }).strict()).default({}),
     /** What the owner's own people are asked before any work. */

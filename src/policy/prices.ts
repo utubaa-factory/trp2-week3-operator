@@ -8,9 +8,26 @@ export type Quote = { product_id: string; price_id: string; amount: number; says
 const PLACEHOLDER = /\{\{\s*price:([A-Za-z0-9-]+)\s*\}\}/g;
 export const placeholdersIn = (text: string): string[] => [...text.matchAll(PLACEHOLDER)].map((m) => m[1]!);
 export const priceText = (q: { amount: number; says: string }): string => `$${q.amount.toLocaleString('en-US')} ${q.says}`;
+const words = (t: string): string[] => t.toLowerCase().split(/\s+/).filter(Boolean);
+/** How much of `after` only repeats the end of the label: "for the pilot" + " pilot." leaves ".". */
+function withoutRepeat(label: string, after: string): string {
+  const end = words(label);
+  for (let n = end.length; n > 0; n--) {
+    const m = new RegExp(`^(?:\\s+\\S+){${n}}`).exec(after);
+    const said = m && words(m[0].replace(/[.,;:!?]+$/, ''));
+    if (said && said.join(' ') === end.slice(-n).join(' ')) return after.slice(m[0].replace(/[.,;:!?]+$/, '').length);
+  }
+  return after;
+}
 /** The label travels with the amount, so one item's price cannot be passed off as another's. */
-export const render = (draft: string, quotes: Quote[]): string =>
-  draft.replace(PLACEHOLDER, (whole, id: string) => { const q = quotes.find((x) => x.price_id === id); return q ? priceText(q) : whole; });
+export function render(draft: string, quotes: Quote[]): string {
+  const [first = '', ...rest] = draft.split(/(?=\{\{\s*price:[A-Za-z0-9-]+\s*\}\})/);
+  return [first, ...rest].map((part) => {
+    const m = /^\{\{\s*price:([A-Za-z0-9-]+)\s*\}\}/.exec(part);
+    const q = m && quotes.find((x) => x.price_id === m[1]);
+    return q ? priceText(q) + withoutRepeat(q.says, part.slice(m[0].length)) : part;
+  }).join('');
+}
 export const withoutPrices = (draft: string): string => draft.replace(PLACEHOLDER, 'the listed price');
 
 /** The only place that answers "what does this cost this person now": the registry, or an old quote the owner chose to honor. */

@@ -72,9 +72,19 @@ Two rehearsals with real models against that copy then found four more: a lead r
 |---|---|---|
 | A customer said to start, and no order was placed. We asked the owner, who wrote that an order at the price in force needs no approval. | In such a run the order goes out and the owner is told. It still waits if a page, a person or a later message asks for a yes. | `test/market-week.test.ts` |
 | The owner's reason for the no never reached the agent | A looked-up answer brings its note along | `test/market-week.test.ts` |
-| Only 3 of 11 questions were asked, because people take about 20 seconds each and we asked one after another | They are asked side by side. An answer that comes late still becomes a rule. | `test/market-week.test.ts` |
+| Only 3 of 11 questions were asked, because people take about 20 seconds each and we asked one after another | First we asked them side by side, which was wrong: see the third practice run. An answer that comes late still becomes a rule. | `test/market-week.test.ts` |
 | Someone who wrote in the first seconds was known only by an id, without name or company | People are stored before any mail is handled | `test/market-week.test.ts` |
 | `deliver` could take longer than its limit, because looking at the world was not counted | The limit covers everything | `test/market-week.test.ts` |
+
+**The third practice run on Sim Hours**
+
+| What happened | What changed | Test |
+|---|---|---|
+| Our fix of the second run asked every question at once. The world does one call at a time, so mails, bookings and an opt-out waited behind the questions for about nine minutes. Our copy of the world answered in parallel and hid this. | One queue per run: customer work first, one question at a time, only in quiet moments, never asked twice. The copy now does one call at a time too. | `test/market-week.test.ts` |
+| The agent asked the owner for open times, because the calendar had not been read | The calendar is read before anyone is asked anything | same |
+| The CRM refused the order's stage, because it had not yet heard of the order | The stage is tried again a moment later | same |
+| Mails with the owner's new price waited for a yes that nobody gives | In a run they go out at the new price, and the owner hears of it | same |
+| A mail said "for the pilot pilot" | Code removes words that repeat the price's label | same |
 
 **In earlier single tries**
 

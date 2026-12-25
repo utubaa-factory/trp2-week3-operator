@@ -24,7 +24,10 @@ export const usual = (): Record<string, FakeTool> => ({
 });
 
 /** A world over real HTTP. Its tools can be anything, and tools/list can fail as often as a test wants. */
-export async function fakeWorld(tools: FakeTool[], o: { failLists?: number } = {}) {
+export async function fakeWorld(tools: FakeTool[], o: { failLists?: number; serial?: boolean } = {}) {
+  // The real server does one call at a time, and goes on with a call after its caller has given up.
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(f: () => Promise<T>): Promise<T> => { if (!o.serial) return f(); const next = last.then(f); last = next.catch(() => {}); return next; };
   const state = { failLists: o.failLists ?? 0, lists: 0, calls: [] as { name: string; args: Args }[], url: '' };
   const app = express();
   app.use(express.json());
@@ -42,7 +45,7 @@ export async function fakeWorld(tools: FakeTool[], o: { failLists?: number } = {
       const args = r.params.arguments ?? {};
       state.calls.push({ name: t.name, args });
       try {
-        return { content: [{ type: 'text' as const, text: JSON.stringify(await t.run(args)) }] };
+        return { content: [{ type: 'text' as const, text: JSON.stringify(await inTurn(async () => t.run(args))) }] };
       } catch (e) {
         return { isError: true, content: [{ type: 'text' as const, text: (e as Error).message }] };
       }

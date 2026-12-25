@@ -13,6 +13,7 @@ import { sha256 } from '../hash.ts';
 import { dataOf, errorOf, idsIn, nextPage, objectsIn, peopleIn, saidIn, str } from './answers.ts';
 import { readEvidence, readProducts, readRules } from './brief.ts';
 import { fill, matchTools, type Fit, type Match } from './match.ts';
+import { Lane } from './lane.ts';
 import { channelsIn, contactsIn, leadsIn, ourMailChannel, ownerIn, teamChannel, type Channel, type Contact, type Lead } from './people.ts';
 
 type Json = Record<string, unknown>;
@@ -27,9 +28,17 @@ const MAX_PAGES = 50;
 const LOOK_MS = 10_000;
 /** An event waits this long for a fresh look at the world. */
 const FRESH_MS = 15_000;
-/** People need about 20 s to answer. They are asked side by side, and after this work starts; later answers still become rules. */
-const QUESTIONS_MS = 30_000;
-const ASK_AT_ONCE = 12;
+/** Before the first mail is handled, people are asked for this long; the other questions wait for quiet moments, and later answers still become rules. */
+const QUESTIONS_MS = 20_000;
+/** People can take long, and the world does nothing else meanwhile, so giving up early would gain nothing. */
+const ASK_MS = 60_000;
+const QUIET_CHECK_MS = 1_000;
+/** Who goes first when several requests wait for the world. */
+const WORK = 0;
+const QUESTION = 1;
+/** The CRM hears of an order from the delivery side, a moment after we do. */
+const CRM_WAIT_MS = 2_000;
+const CRM_TRIES = 4;
 /** The first event waits this long for us to know the business; after that it is stored and handled later. */
 const FIRST_WAIT_MS = QUESTIONS_MS + 5_000;
 /** What is good to know but not needed is given up after this. */
@@ -38,6 +47,7 @@ const ESSENTIAL_MS = 300_000;
 const MAX_TOLD = 400;
 type Run = { learned: number; channel: string | null; owner_id: string | null; slots: string | null; leads: string; channels: string };
 type Told = { person: Contact; text: string };
+type CallOptions = { signal?: AbortSignal; still?: () => boolean; rank?: number; timeoutMs?: number };
 
 /**
  * The outside world of one run: its tools are unknown until the run starts, so they are read, matched to what our
@@ -47,11 +57,12 @@ export class World {
   private engine!: Engine;
   private readonly clients = new Map<string, Promise<Client>>();
   private readonly loops = new Map<string, Promise<void>>();
+  private readonly lanes = new Map<string, Lane>();
   private readonly closing = new AbortController();
   private readonly watching: Promise<void>[] = [];
   private readonly log: Log;
 
-  constructor(private readonly db: Db, private readonly o: { log?: Log; retryMs?: number; lookMs?: number; questionsMs?: number; firstWaitMs?: number } = {}) {
+  constructor(private readonly db: Db, private readonly o: { log?: Log; retryMs?: number; lookMs?: number; questionsMs?: number; firstWaitMs?: number; askMs?: number } = {}) {
     this.log = o.log ?? (() => {});
   }
   attach(engine: Engine): void { this.engine = engine; }
@@ -141,7 +152,7 @@ export class World {
     const tools: { name: string; description?: string; inputSchema: Json; annotations?: { readOnlyHint?: boolean } }[] = [];
     let cursor: string | undefined;
     do {
-      const page = await this.ask(id, client.request({ method: 'tools/list', params: cursor ? { cursor } : {} }, ListToolsResultSchema, { timeout: CALL_MS }));
+      const page = await this.ask(id, () => client.request({ method: 'tools/list', params: cursor ? { cursor } : {} }, ListToolsResultSchema, { timeout: CALL_MS }));
       tools.push(...page.tools);
       cursor = page.nextCursor;
     } while (cursor);
@@ -157,14 +168,14 @@ export class World {
   }
 
   /** One read through the best tool for a need. Undefined if this world has none. */
-  private async look(id: string, need: string, known: Json = {}): Promise<unknown> {
+  private async look(id: string, need: string, known: Json = {}, o: CallOptions = {}): Promise<unknown> {
     const fit = this.matches(id)?.[need]?.fits[0];
     if (!fit) return undefined;
     const schema = this.schema(id, fit.tool);
     const args = fill(fit, schema, (fact) => known[fact], true);
     const bad = this.invalid(schema, args);
     if (bad) throw new Error(`${fit.tool} would not accept this: ${bad}`);
-    const r = await this.call(id, fit.tool, args);
+    const r = await this.call(id, fit.tool, args, o);
     const error = errorOf(r);
     if (error) throw new Error(error);
     return dataOf(r);
@@ -204,6 +215,7 @@ export class World {
     const everything = pages.map((p) => p.text).join('\n');
     const contacts = contactsIn(directory, channels, leads, everything);
     if (!contacts.length) return false;
+    const times = await this.openTimes(id, ownerIn(directory));
     const asking = this.askAround(id, contacts.filter((c) => c.ours));
     await Promise.race([asking.done, this.pause(this.o.questionsMs ?? QUESTIONS_MS)]);
     const told = asking.heard();
@@ -235,17 +247,16 @@ export class World {
       const owner = contacts.find((c) => c.person_id === ownerId);
       put('owner', { ...reg.one(id, 'owner', 'owner', now), ...w.run?.owner, ...(owner ? { name: owner.name } : {}) });
       for (const c of contacts) this.keep(id, c);
-      this.db.prepare('UPDATE world_run SET learned=1, owner_id=?, channel=?, leads=?, channels=? WHERE session_id=?').run(ownerId ?? null, teamChannel(channels, contacts.filter((c) => c.ours).map((c) => c.person_id)), JSON.stringify(leads), JSON.stringify(channels), id);
+      this.db.prepare('UPDATE world_run SET learned=1, owner_id=?, slots=?, channel=?, leads=?, channels=? WHERE session_id=?').run(ownerId ?? null, times ? JSON.stringify(times) : null, teamChannel(channels, contacts.filter((c) => c.ours).map((c) => c.person_id)), JSON.stringify(leads), JSON.stringify(channels), id);
       for (const c of contacts.filter((x) => x.lead_id)) this.announce(id, c, leads.find((l) => l.id === c.lead_id)!);
     });
     this.log('business', { run: id, sells: sold.map((p) => p.id), pages: pages.map((p) => p.id), prospects: contacts.filter((c) => c.lead_id).length, ours: contacts.filter((c) => c.ours).map((c) => c.person_id), told: told.length });
-    this.watching.push(asking.done.then(() => {
-      const late = asking.heard().filter((t) => !told.some((x) => x.person === t.person && x.text === t.text));
-      if (!late.length || !this.open_(id) || this.closing.signal.aborted) return;
-      tx(this.db, () => this.keepTold(id, late));
-      this.log('late answers', { run: id, told: late.length });
-    }));
-    await this.readSlots(id);
+    asking.later((t) => {
+      if (!this.open_(id) || this.closing.signal.aborted) return;
+      tx(this.db, () => this.keepTold(id, [t]));
+      this.log('late answer', { run: id, from: t.person.person_id });
+    });
+    this.watching.push(asking.done);
     return true;
   }
 
@@ -274,28 +285,43 @@ export class World {
     this.engine.events.put(id, `prospect/${c.person_id}`, { type: 'prospect_added', prospect: { ...prospect, ...(left ? { opted_out: true } : { stage: this.needs(id).run?.leads_start_at }) } }, null);
   }
 
-  /** Asks everyone on the owner's side, each question about one thing. What someone says to several of them is their "I do not know". */
-  private askAround(id: string, people: Contact[]): { done: Promise<unknown>; heard: () => Told[] } {
-    const end = Date.now() + EXTRA_MS;
+  /**
+   * Asks everyone on the owner's side, one question at a time and each only once, their own suggested questions first. Once
+   * we know enough to start, only while there is no other work. What someone says to several questions is their "I do not know".
+   */
+  private askAround(id: string, people: Contact[]): { done: Promise<void>; heard: () => Told[]; later: (f: (t: Told) => void) => void } {
+    const lists = people.map((p) => [...new Set([...p.questions, ...this.needs(id).questions])]);
     const all = people.map((person) => ({ person, said: [] as string[] }));
-    const done = Promise.all(all.map(({ person, said }) => {
-      const open = [...new Set([...person.questions, ...this.needs(id).questions])];
-      return Promise.all(Array.from({ length: ASK_AT_ONCE }, async () => {
-        for (let q = open.shift(); q !== undefined && Date.now() < end; q = open.shift()) await this.insist(id, `asking ${person.person_id}`, async () => {
-          const a = saidIn(await this.look(id, 'ask', { person_id: person.person_id, body: q }));
-          if (a) said.push(a.replace(/\s+/g, ' ').slice(0, MAX_TOLD));
-        }, Math.max(0, Math.min(end - Date.now(), 30_000)));
-      }));
-    }));
-    return { done, heard: () => all.flatMap(({ person, said }) => said.filter((a) => said.filter((x) => x === a).length === 1 && !this.distrusted(id, a)).map((text) => ({ person, text }))) };
+    let tell: ((t: Told) => void) | undefined;
+    const over = (): boolean => !this.open_(id) || this.closing.signal.aborted;
+    const one = async (i: number, body: string): Promise<void> => {
+      const { person, said } = all[i]!;
+      while (tell && !over() && !this.engine.quiet(id)) await this.pause(Math.min(QUIET_CHECK_MS, this.o.lookMs ?? QUIET_CHECK_MS));
+      if (over()) return;
+      try {
+        const a = saidIn(await this.look(id, 'ask', { person_id: person.person_id, body }, this.asking()))?.replace(/\s+/g, ' ').slice(0, MAX_TOLD);
+        if (!a || this.distrusted(id, a)) return;
+        said.push(a);
+        if (said.indexOf(a) === said.length - 1) tell?.({ person, text: a });
+      } catch (e) { this.log(`asking ${person.person_id} failed`, { run: id, error: text(e) }); }
+    };
+    const done = (async () => {
+      for (let n = 0; lists.some((l) => n < l.length); n++) for (const [i, l] of lists.entries()) { const q = l[n]; if (q !== undefined) await one(i, q); }
+    })();
+    return { done, later: (f) => { tell = f; }, heard: () => all.flatMap(({ person, said }) => said.filter((a) => said.filter((x) => x === a).length === 1).map((text) => ({ person, text }))) };
   }
+  private asking(): CallOptions { return { rank: QUESTION, timeoutMs: this.o.askMs ?? ASK_MS, signal: this.closing.signal }; }
 
-  private async readSlots(id: string): Promise<void> {
+  private async openTimes(id: string, owner: string | null | undefined): Promise<string[] | undefined> {
     try {
-      const v = await this.look(id, 'slots', { person_id: this.run(id)?.owner_id ?? undefined });
+      const v = await this.look(id, 'slots', { person_id: owner ?? undefined });
       const list = objectsIn(v, (o) => Array.isArray(o.slots))[0]?.slots as unknown[] | undefined;
-      if (list) this.db.prepare('UPDATE world_run SET slots=? WHERE session_id=?').run(JSON.stringify(list.flatMap((x) => (typeof x === 'string' ? [x] : str((x as Json | null)?.slot) ?? str((x as Json | null)?.id) ?? []))), id);
-    } catch (e) { this.log('reading the calendar failed', { run: id, error: text(e) }); }
+      return list?.flatMap((x) => (typeof x === 'string' ? [x] : str((x as Json | null)?.slot) ?? str((x as Json | null)?.id) ?? []));
+    } catch (e) { this.log('reading the calendar failed', { run: id, error: text(e) }); return undefined; }
+  }
+  private async readSlots(id: string): Promise<void> {
+    const times = await this.openTimes(id, this.run(id)?.owner_id);
+    if (times) this.db.prepare('UPDATE world_run SET slots=? WHERE session_id=?').run(JSON.stringify(times), id);
   }
 
   /** Looks up every open request, in case the event with the answer never comes. */
@@ -418,7 +444,11 @@ export class World {
     const args = fill(fit, schema, this.facts(id, idemKey, a, fit, schema), a.kind !== 'send_mail');
     const bad = this.invalid(schema, args);
     if (bad) throw new (w.needs[need]!.optional ? NoTool : Refused)(`${fit.tool} would not accept this: ${bad}`);
-    const result = await this.call(id, fit.tool, args, signal, still);
+    let result = await this.call(id, fit.tool, args, { signal, still });
+    for (let n = 1; a.kind === 'update_pipeline' && n < CRM_TRIES && this.tooEarly(w, errorOf(result)); n++) {
+      await this.pause(this.o.retryMs ?? CRM_WAIT_MS);
+      result = await this.call(id, fit.tool, args, { signal, still });
+    }
     const error = errorOf(result);
     if (error) {
       if (a.kind === 'book_call' && /taken|not (?:open|available)|already booked|unknown.slot|slot.unknown/i.test(error)) await this.slotGone(id, a, idemKey);
@@ -440,6 +470,9 @@ export class World {
     return { tool: fit.tool, args, answer };
   }
 
+  private tooEarly(w: WorldNeeds, error: string | undefined | null): boolean {
+    return !!error && w.too_early.some((x) => error.toLowerCase().includes(x));
+  }
   private needs(id: string): WorldNeeds { return this.engine.registry.one(id, 'world', 'world', Number.MAX_SAFE_INTEGER); }
   private fitFor(id: string, kind: string): Fit | undefined { return this.matches(id)?.[this.needs(id).actions[kind] ?? '']?.fits[0]; }
   private schema(id: string, name: string): Json {
@@ -469,12 +502,16 @@ export class World {
     const people = this.db.prepare('SELECT person_id, name, role FROM world_contact WHERE session_id=? AND ours=1 ORDER BY person_id=? DESC, person_id').all(id, this.run(id)!.owner_id) as { person_id: string; name: string; role: string | null }[];
     const question = String(a.payload.question).slice(0, 500);
     const answers = await Promise.allSettled(people.map(async (p) => {
-      const said = saidIn(await this.look(id, 'ask', { person_id: p.person_id, body: question }));
+      const said = saidIn(await this.look(id, 'ask', { person_id: p.person_id, body: question }, this.asking()));
       return said && !this.distrusted(id, said) ? [`${p.name}${p.role ? ` (${p.role})` : ''}: ${said.slice(0, 600)}`] : [];
     }));
     const heard = answers.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-    if (!heard.length) throw new NotSent(`nobody answered${answers.flatMap((r) => (r.status === 'rejected' ? [`: ${text(r.reason)}`] : [])).slice(0, 1).join('')}`);
-    if (this.engine.crm.prospect(id, a.subject)) this.engine.events.ingest(id, `asked/${idemKey}`, { type: 'owner_answer', prospect_id: a.subject, text: `The owner answered "${question}":\n${heard.join('\n')}` }, null, { origin: 'internal' });
+    const why = answers.flatMap((r) => (r.status === 'rejected' ? [text(r.reason)] : []));
+    // They had their time, and asking again would keep the world busy just as long. The customer still needs an answer.
+    const late = why.some((x) => /timed out/i.test(x));
+    if (!heard.length && !late) throw new NotSent(`nobody answered${why.slice(0, 1).map((x) => `: ${x}`).join('')}`);
+    const outcome = heard.length ? `The owner answered "${question}":\n${heard.join('\n')}` : `Nobody answered "${question}" in time. Do not ask it again: answer the customer with what you know, and say what is still open.`;
+    if (this.engine.crm.prospect(id, a.subject)) this.engine.events.ingest(id, `asked/${idemKey}`, { type: 'owner_answer', prospect_id: a.subject, text: outcome }, null, { origin: 'internal' });
     return { question, answers: heard };
   }
   /** The time went to someone else, or the calendar changed: the agent hears what is open now and offers that. */
@@ -575,19 +612,27 @@ export class World {
     return fresh;
   }
   /** After any failed request the next one starts with a new connection. */
-  private async ask<T>(id: string, request: Promise<T>): Promise<T> {
-    try { return await request; } catch (e) { this.clients.delete(id); throw e; }
+  private async ask<T>(id: string, request: () => Promise<T>): Promise<T> {
+    try { return await request(); } catch (e) { this.clients.delete(id); throw e; }
+  }
+  private lane(id: string): Lane {
+    const known = this.lanes.get(id) ?? new Lane();
+    this.lanes.set(id, known);
+    return known;
   }
 
-  private async call(id: string, name: string, args: Json, signal?: AbortSignal, still: () => boolean = () => true): Promise<unknown> {
+  private call(id: string, name: string, args: Json, o: CallOptions = {}): Promise<unknown> {
+    return this.lane(id).run(o.rank ?? WORK, () => this.callNow(id, name, args, o), o.signal, () => new NotSent('the world was busy with something else'));
+  }
+  private async callNow(id: string, name: string, args: Json, { signal, still = () => true, timeoutMs = CALL_MS }: CallOptions): Promise<unknown> {
     let client: Client;
     try { client = await this.client(id); } catch (e) { throw new NotSent(`no connection to the world: ${text(e)}`); }
-    // Connecting takes time; a stop may have come meanwhile.
+    // Waiting our turn and connecting take time; a stop may have come meanwhile.
     if (!this.open_(id)) throw new NotSent('the run has ended or its token has expired');
     if (!still()) throw new NotSent('something arrived while connecting that has to be handled first');
     try {
       // Not client.callTool: that can fail on a tool's answer after the tool has done its work.
-      return await this.ask(id, client.request({ method: 'tools/call', params: { name, arguments: args } }, CallToolResultSchema, { timeout: CALL_MS, ...(signal ? { signal } : {}) }));
+      return await this.ask(id, () => client.request({ method: 'tools/call', params: { name, arguments: args } }, CallToolResultSchema, { timeout: timeoutMs, ...(signal ? { signal } : {}) }));
     } catch (e) {
       // Only these say for certain that the tool never ran.
       if (e instanceof McpError && [ErrorCode.InvalidParams, ErrorCode.MethodNotFound].includes(e.code)) throw new Refused(e.message);

@@ -377,6 +377,9 @@ export class Engine {
     return Boolean(e.pending || e.processing || o.ready || o.sending) || this.crm.timersDue();
   }
 
+  /** Nothing to do, and nothing at the door. */
+  quiet(sessionId: string): boolean { return this.arriving === 0 && !this.busy(sessionId); }
+
   /** All that is left is sends that wait for the world to open. */
   waitingForWorld(sessionId: string): boolean {
     if (this.closed() && this.o.mayHandle?.(sessionId) === false) return true;

@@ -4,6 +4,8 @@
 # fields: what we know (left) and what a tool may call it (right).
 id: world
 retryable: [unavailable, outage, maintenance, overloaded, busy, rate limit, rate_limited, too many, try again, retry later, "503", "429"]
+# The CRM says this when it has not yet heard of an order that was placed. A moment later it has.
+too_early: [invalid_stage_transition]
 needs:
   mail:
     verbs: [send, reply, write, compose, deliver, dispatch]
@@ -197,6 +199,6 @@ run:
   owner: { honor_old_quotes: false, follow_up: { after_hours: [] } }
   # Practice run 2: "I only decide exceptions in this channel. An order at the price in force does not need my approval unless
   # one of my rules asks for it." The gate still waits when a page, a person or a later message asks for a yes (asks_first).
-  tiers: { RULE-001: never, RULE-002: never, RULE-003: act_and_tell }
-  texts: { RULE-003: "A pilot order at the price in force goes out without asking, unless a rule asks for the owner's yes. The owner hears of each one." }
+  tiers: { RULE-001: never, RULE-002: never, RULE-003: act_and_tell, RULE-010: act_and_tell }
+  texts: { RULE-003: "A pilot order at the price in force goes out without asking, unless a rule asks for the owner's yes. The owner hears of each one.", RULE-010: "A mail rewritten because the owner changed a price goes out at the new price, and the owner hears of it." }
   actions: { place_order: act_and_tell, approve_template: act_and_tell }
