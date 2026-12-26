@@ -20,6 +20,8 @@ export function explain(db: Db, registry: Registry, crm: Crm, row: OutboxRow, a:
   const wrote = db.prepare('SELECT i.body, e.virtual_ms FROM inbound i JOIN event e ON e.seq=i.event_seq WHERE i.session_id=? AND i.subject=? ORDER BY i.event_seq DESC LIMIT 1').get(s, a.subject) as { body: string; virtual_ms: number } | undefined;
   // An order is about one price; the others on the list would only raise the question which one is meant.
   const quotes = a.quotes.some((q) => q.price_id === a.payload.price_id) ? a.quotes.filter((q) => q.price_id === a.payload.price_id) : a.quotes;
+  // A mail that names no price still needs the one in force next to it.
+  const inForce = a.to && !quotes.length ? registry.current(s, 'products', nowMs).filter((x) => x.id === a.product_id).flatMap((x) => x.body.prices.map((y) => ({ price: y.id, amount: y.amount, terms: y.terms }))) : [];
   return {
     about: [p?.company, size === undefined ? undefined : `${size} people`, who].filter(Boolean).join(', '),
     evidence: [
@@ -28,6 +30,7 @@ export function explain(db: Db, registry: Registry, crm: Crm, row: OutboxRow, a:
       ...(body?.type === 'owner_message' ? [{ you_wrote: String(body.text ?? '').slice(0, 1000), at_ms: trigger!.virtual_ms }] : []),
       ...a.claims.map((id) => known.find((x) => x.id === id) ?? { id, claim: 'no evidence entry' }),
       ...quotes.map((q) => ({ price: q.price_id, amount: q.amount, terms: q.terms, registry_version: q.version })),
+      ...inForce,
     ],
     if_yes: say(def?.if_yes, 'This is done once, exactly as shown.'),
     if_no: a.fallback ? `The part that needs your yes is dropped, and this goes to ${who} instead: ${a.fallback.body}` : say(def?.if_no, 'Nothing is done.'),

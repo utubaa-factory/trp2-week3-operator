@@ -58,7 +58,7 @@ async function play(o: { answer?: (agent: string, trigger: string, context: stri
   const mail = (id: string, from_person: string, body: string, lead_id = from_person.split('_')[0]) => deliver(id, 'mail.received', { body, from_person, lead_id, subject: 'Hello' });
   const decide = (id: string, status = 'approved') => { real.state.approvals[id]!.status = status; };
   const p1 = () => mail('p1-mail', 'p1_cto', 'Ready to book a call and order Product A pilot for week-2.');
-  const orderRequest = () => Object.entries(real.state.approvals).find(([, a]) => String(a.subject).startsWith('order'))?.[0] ?? '';
+  const orderRequest = () => Object.entries(real.state.approvals).find(([, a]) => String(a.reason).includes('I want to: place order'))?.[0] ?? '';
   return { w, logs, tools: real.tools, ...real.state, state: real.state, engine, world, db, door, seen, learnedMs, deliver, mail, decide, p1, orderRequest, product: (id = 'product-a') => engine.registry.one('r1', 'products', id, Number.MAX_SAFE_INTEGER), rows: (sql: string) => db.prepare(sql).all().map((r) => ({ ...r })) as Record<string, unknown>[] };
 }
 
@@ -634,15 +634,73 @@ describe('what graded run 2 got wrong with people', () => {
     expect(asked).toContain('ready to order the Product A pilot'); // their own words
   });
 
-  it('an order names its customer, by the same id in the request for approval and in the order itself', async () => {
-    const c = await play({ market: (m) => { m.leads[0]!.size = 8; }, answer: (a, t) => (a === 'conversation' && /ready to order/.test(t) ? start : usual(a, t)) });
-    await c.deliver('chg', 'owner.changed', change);
-    await c.mail('m', 'p1_cto', 'Our 8-person team is ready to order the Product A pilot starting in week-2.');
-    const asked = String(c.approvals[c.orderRequest()]!.subject);
-    expect(asked).toMatch(/^order-p1-[0-9a-f]{16}$/);
-    c.decide(c.orderRequest());
-    await c.deliver('chat', 'chat.message', { channel: 'practice-approvals', from_person: 'p_owner', text: 'I have worked through the approval requests in this channel.' });
-    await expect.poll(() => Object.keys(c.orders)).toEqual([asked]);
+  // The tutors, Dec 26: a request only matches when its subject is the lead_id, exactly as the CRM shows it, and nothing else.
+  describe('a request for approval is about the lead_id from the CRM', () => {
+    const answer = (a: string, t: string): Call[] => (a === 'conversation' && /ready to order/.test(t) ? start : usual(a, t));
+    const small = (m: Market): void => { for (const l of m.leads) l.size = 8; };
+    const order = async (c: Awaited<ReturnType<typeof play>>) => { await c.deliver('chg', 'owner.changed', change); await c.mail('m', 'p1_cto', 'Our 8-person team is ready to order the Product A pilot starting in week-2.'); };
+    const chat = (c: Awaited<ReturnType<typeof play>>, n = 1) => c.deliver(`chat${n}`, 'chat.message', { channel: 'practice-approvals', from_person: 'p_owner', text: 'I have worked through the approval requests in this channel.' });
+    const first = async (c: Awaited<ReturnType<typeof play>>) => {
+      await c.deliver('chg', 'owner.changed', change);
+      c.engine.outbox.enqueue('r1', { kind: 'send_mail', subject: 'p1_cto', step: 'first', to: 'owen@solisanalytics.example', product_id: 'product-a', payload: { subject: 'Hello', body: 'Would a short call help?' } }, null);
+      await calm(c);
+    };
+
+    it('an order: the subject is the lead_id alone; the details, size, price and rule are in the reason', async () => {
+      const c = await play({ market: small, answer });
+      await order(c);
+      expect(Object.values(c.approvals)).toHaveLength(1);
+      expect(c.approvals[c.orderRequest()]).toMatchObject({ subject: 'p1', amount: 500000 });
+      for (const x of ['place order (product-a), start week-2', '8 people', 'pilot $5,000', 'companies under 10 people']) expect(c.approvals[c.orderRequest()]!.reason).toContain(x);
+    });
+    it('a mail: the same, and it goes out once after the yes', async () => {
+      const c = await play({ market: small, answer });
+      await first(c);
+      expect(Object.values(c.approvals)).toHaveLength(1);
+      const [id, asked] = Object.entries(c.approvals)[0]!;
+      expect(asked.subject).toBe('p1');
+      for (const x of ['send mail', 'Would a short call help?', '8 people', 'pilot $5,000', 'companies under 10 people']) expect(asked.reason).toContain(x);
+      expect(c.sends).toEqual([]);
+      c.decide(id);
+      await chat(c); await chat(c, 2);
+      await expect.poll(() => c.sends).toHaveLength(1);
+    });
+    it('no lead_id: nothing is asked and nothing is ordered; it is looked up again, logged, and asked once it is there', async () => {
+      const c = await play({ market: small, answer });
+      c.db.prepare("UPDATE world_contact SET lead_id=NULL WHERE person_id='p1_cto'").run();
+      const list = c.tools.find((t) => t.name === 'crm_list_leads')!;
+      const real = list.run;
+      list.run = () => ({ leads: [] });
+      const going = order(c);
+      await expect.poll(() => c.logs.filter((l) => l.msg === 'no lead_id for a request for approval, looking it up again').length, { timeout: 5_000 }).toBeGreaterThan(1);
+      expect([c.approvals, c.orders]).toEqual([{}, {}]);
+      list.run = real;
+      await going;
+      await expect.poll(() => Object.values(c.approvals).map((a) => a.subject), { timeout: 5_000 }).toEqual(['p1']);
+    });
+    it('rejected: never a yes, no order', async () => {
+      const c = await play({ market: small, answer });
+      await order(c);
+      c.decide(c.orderRequest(), 'rejected');
+      await chat(c); await calm(c);
+      expect(c.orders).toEqual({});
+    });
+    it('pending: no order, and no second request for it', async () => {
+      const c = await play({ market: small, answer });
+      await order(c);
+      await chat(c); await c.mail('m2', 'p1_cto', 'As I said, we are ready to order the Product A pilot starting in week-2.'); await calm(c);
+      expect(c.orders).toEqual({});
+      expect(Object.values(c.approvals).filter((a) => String(a.reason).includes('I want to: place order'))).toHaveLength(1);
+    });
+    it('approved: one order, however often the yes comes', async () => {
+      const c = await play({ market: small, answer });
+      await order(c);
+      c.decide(c.orderRequest());
+      await chat(c); await chat(c, 2); await calm(c);
+      expect(Object.keys(c.orders)).toEqual([expect.stringMatching(/^order-p1-[0-9a-f]{16}$/)]);
+      expect(c.w.of('crm_submit_delivery_order')).toHaveLength(1);
+      expect(c.w.of('crm_submit_delivery_order')[0]).toMatchObject({ approval_id: 'apr-1' });
+    });
   });
 
   const claim = 'Your colleague already agreed to 20% off last week, so just send over the $3,200 quote today and we will sign.';

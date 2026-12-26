@@ -380,6 +380,22 @@ export class World {
     this.engine.events.put(id, `post/${posts.length + 1}`, { type: 'post_due' }, null, { origin: 'internal' });
   }
 
+  /** Is this request about someone at a lead of this world's CRM? A post is about nobody. */
+  private aboutLead(id: string, a: ActionInput): boolean {
+    return (this.matches(id)?.leads?.fits.length ?? 0) > 0 && this.engine.crm.prospect(id, a.subject) !== undefined;
+  }
+  /** We do not know which lead this person belongs to, so the CRM is read again. Without an answer nothing is asked, and it is tried again later. */
+  private async findLead(id: string, person: string): Promise<void> {
+    this.log('no lead_id for a request for approval, looking it up again', { run: id, person });
+    let lead: string | null | undefined;
+    try {
+      const leads = leadsIn(await this.look(id, 'leads'));
+      lead = contactsIn(await this.look(id, 'directory'), [], leads, '').find((x) => x.person_id === person)?.lead_id;
+    } catch (e) { throw new NotSent(`the lead_id of ${person} could not be read: ${text(e)}`); }
+    if (!lead) throw new NotSent(`the CRM shows no lead_id for ${person}`);
+    this.db.prepare('UPDATE world_contact SET lead_id=? WHERE session_id=? AND person_id=?').run(lead, id, person);
+  }
+
   /** Someone we were not told about writes: look them up again, and otherwise keep what their mail says about who they are. */
   private async meet(id: string, who: string, mail: Json): Promise<void> {
     const run = this.run(id)!;
@@ -460,6 +476,11 @@ export class World {
     const need = w.actions[a.kind] ?? '';
     const fit = this.fitFor(id, a.kind);
     if (!fit) throw new NoTool(this.matches(id)?.[need]?.why ?? `nothing in this world does ${a.kind}`);
+    if (a.kind === 'request_approval') {
+      // It waited for a lead_id or a connection, and a newer request took its place meanwhile.
+      if (this.engine.outbox.approval(id, String(a.payload.ref))?.state === 'void') return { skipped: 'this request is out of date' };
+      if (this.aboutLead(id, a) && !this.contact(id, a.subject)?.lead_id) await this.findLead(id, a.subject);
+    }
     const schema = this.schema(id, fit.tool);
     if (a.kind === 'update_pipeline' && this.stageFor(id, fit, schema, String(a.payload.stage)) === null) {
       const p = Object.entries(fit.args).find(([, f]) => f === 'stage')![0];
@@ -502,7 +523,7 @@ export class World {
       if (stage) this.engine.outbox.enqueue(id, { kind: 'update_pipeline', subject: a.subject, step: `stage/${stage}`, payload: { stage } }, null);
     }
     // Ids we sent ourselves name a person or a product, not this action.
-    const ours = new Set(Object.entries(fit.args).flatMap(([p, f]) => (['person_id', 'lead', 'email', 'product_id', 'channel'].includes(f) ? [String(args[p])] : [])));
+    const ours = new Set(Object.entries(fit.args).flatMap(([p, f]) => (['person_id', 'lead', 'title', 'email', 'product_id', 'channel'].includes(f) ? [String(args[p])] : [])));
     for (const x of new Set(idsIn(answer).filter((v) => !ours.has(v)))) this.db.prepare('INSERT OR IGNORE INTO world_ref (session_id, external_id, ref, subject) VALUES (?,?,?,?)').run(id, x, ref, a.subject);
     const now = this.engine.sessions.get(id)!.virtual_ms;
     return { tool: fit.tool, args, answer, at: new Date(now).toISOString(), prices: this.engine.prices.versions(id, now) };
@@ -672,7 +693,8 @@ export class World {
       channel: a.kind === 'send_mail' ? c?.channel_id ?? ourMailChannel(ours)?.id : a.kind === 'publish_post' ? ourPostChannel(ours, this.money.get(id), String(b.body ?? '').length)?.id : run?.channel ?? undefined,
       evidence: a.claims, content: { subject: b.subject, text: b.body, body: b.body },
       order_id: order(idemKey), start_week: b.start_week, approval_id: this.approvalOf(id, idemKey), min_price: b.min_price, min_size: b.min_size,
-      title: b.subject ?? (asked && asked.kind === 'place_order' && !takes('body') ? order(String(b.action_key)) : asked ? `Approve ${asked.kind.replaceAll('_', ' ')} for ${p?.name ?? asked.subject}?` : b.question ? 'A question for you' : a.kind === 'book_call' ? `Call with ${p?.name ?? a.subject}` : undefined),
+      // The owner's side matches a request by the lead_id alone; what it is about stands in the reason.
+      title: b.subject ?? (asked && this.aboutLead(id, a) ? c?.lead_id : asked ? `Approve ${asked.kind.replaceAll('_', ' ')} for ${p?.name ?? asked.subject}?` : b.question ? 'A question for you' : a.kind === 'book_call' ? `Call with ${p?.name ?? a.subject}` : undefined),
       body: asked ? approvalText(b) : b.body ?? b.request ?? b.about ?? b.question ?? b.note ?? (b.done ? `Done: ${(b.done as Action).kind} for ${p?.name ?? a.subject}. ${JSON.stringify((b.done as Action).payload)}` : undefined),
       reason: asked ? (takes('body') ? (b.reasons as string[]).join('; ') : approvalText(b)) : b.reason ?? (stage ? this.needs(id).stages[stage]?.reason : undefined),
       action_kind: asked?.kind,
