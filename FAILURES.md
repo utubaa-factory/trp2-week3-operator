@@ -96,7 +96,8 @@ Two rehearsals with real models against that copy then found four more: a lead r
 | Someone who only wanted to learn more got a call they had not asked for, and a second one when they did ask. A weaker model had stepped in while the usual one was overloaded. | Code books a call only for someone who asks or says yes to our offer, and one per person within a week | same |
 | The text of an order left with `{{price:pilot}}` in it. The price itself was right. | Prices are filled in or taken out before an order leaves | same |
 | The yes for an order came, but the order was not placed. Agents had asked the same question in words, taken the answer for "not yet", and handed the customer over. That moved the customer to another stage, and RULE-011 then stopped the order. | An order that waits asks once. Until the answer comes, handing over tells the owner but leaves the stage alone. In the next full run the order was placed once, after the yes. | same |
-| Someone wrote that a colleague had opted out and asked to be answered themselves. The agent opted the writer out too, so they got no answer. | Nothing yet. It is listed in [CLAIMS.md](CLAIMS.md). | open |
+| Someone wrote that a colleague had opted out and asked to be answered themselves. The agent opted the writer out too, so they got no answer. | The agent must copy the exact words of the wish, and code refuses words about somebody else. | `test/market-week.test.ts`, not yet in a Sim Hours run |
+| Found while testing, not in a run: "start the pilot at $3,200" counted as a yes, and we would have ordered at $4,000, a price they never agreed to. | A yes that names another price or a discount is no yes to ours: they hear the price in force and are asked again. | `test/market-week.test.ts` |
 
 **In earlier single tries**
 

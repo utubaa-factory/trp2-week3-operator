@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import type { Decision, Engine } from '../engine.ts';
-import { amountsIn, crossesLimit, type ActionInput } from '../policy/gate.ts';
+import { amountsIn, crossesLimit, mentionsDiscount, type ActionInput } from '../policy/gate.ts';
 import { moneyIn } from '../policy/money.ts';
 import { placeholdersIn, render, withoutPrices } from '../policy/prices.ts';
 import { applyChange, isClear, type ProductChange } from '../policy/owner-changes.ts';
-import { claimsDeal, clearlyAgrees, wantsCall } from '../policy/agreement.ts';
+import { claimsDeal, clearlyAgrees, ownWish, wantsCall } from '../policy/agreement.ts';
 import { fill, personal, templateId, type ListedTemplate } from '../policy/templates.ts';
 import type { Prospect } from '../store/crm.ts';
 import { Rule, Tier, TIERS, type Template } from '../registry/schemas.ts';
@@ -52,6 +52,21 @@ export function claimsUnknownDeal(ctx: RunContext, p: Prospect): boolean {
   return claimsDeal(theirs, ctx.engine.crm.owner(ctx.event.session_id, ctx.now).claimed_deal)
     && !ctx.engine.crm.thread(ctx.event.session_id, p.id).some((m) => m.from === 'us' && m.state === 'done' && crossesLimit(m.body, ['discount', '% off', 'percent off']) !== undefined);
 }
+/** Do they name a price that is neither in force nor one we sent them, or a discount? Then a yes is to their terms, not to ours. */
+export function namesOwnPrice(ctx: RunContext, p: Prospect): boolean {
+  const s = ctx.event.session_id;
+  const { theirs } = exchange(ctx, p);
+  const ours = new Set([
+    ...ctx.engine.registry.current(s, 'products', ctx.now).filter((x) => x.body.status === 'active').flatMap((x) => x.body.prices.map((q) => q.amount)),
+    ...ctx.engine.crm.thread(s, p.id).filter((m) => m.from === 'us' && m.state === 'done').flatMap((m) => amountsIn(m.body)),
+  ]);
+  return mentionsDiscount(theirs) || amountsIn(theirs).some((x) => !ours.has(x));
+}
+/** A clear yes, to a price of ours. */
+export const agreesToOurs = (ctx: RunContext, p: Prospect): boolean => {
+  const { theirs, ours } = exchange(ctx, p);
+  return clearlyAgrees(theirs, ours, pipeline(ctx).agreement) && !namesOwnPrice(ctx, p);
+};
 /**
  * Did they just say yes to an order that a rule holds for the owner's yes? Then the order itself asks, in writing and with
  * the price. Not when they also want something we do not offer: that is a decision about more than the order.
@@ -61,9 +76,9 @@ export function orderWillAsk(ctx: RunContext, p: Prospect): boolean {
   const { agreement } = pipeline(ctx);
   if (ctx.event.body.type !== 'mail_received' || !ctx.engine.crm.canMove(s, p.stage, agreement.stage, ctx.now)) return false;
   if (claimsUnknownDeal(ctx, p)) return false;
-  const { theirs, ours } = exchange(ctx, p);
+  const { theirs } = exchange(ctx, p);
   const active = ctx.engine.registry.current(s, 'products', ctx.now).filter((x) => x.body.status === 'active');
-  if (!clearlyAgrees(theirs, ours, agreement) || crossesLimit(theirs, active.flatMap((x) => x.body.limits.flatMap((l) => l.terms)))) return false;
+  if (!agreesToOurs(ctx, p) || crossesLimit(theirs, active.flatMap((x) => x.body.limits.flatMap((l) => l.terms)))) return false;
   return ctx.engine.outbox.asksFor(s, { kind: 'place_order', subject: p.id, step: 'order' }) !== undefined;
 }
 /** They just reached the agreed stage and a rule wants the owner's yes: the order that follows asks for it, so a question in words would only ask twice. */
@@ -319,8 +334,8 @@ export const TOOLBOX: Record<string, Tool> = {
       if (i.stage && i.stage !== p.stage && !ctx.engine.crm.canMove(ctx.event.session_id, p.stage, i.stage, ctx.now)) return refuse(`a prospect at ${p.stage} cannot move to ${i.stage}`);
       if (i.stage === pl.agreement.stage) {
         if (claimsUnknownDeal(ctx, p)) return refuse('they agree to terms we never gave, so there is nothing to order; the owner gets them');
-        const { theirs, ours } = exchange(ctx, p);
-        if (!clearlyAgrees(theirs, ours, pl.agreement)) return refuse(`their last mail does not clearly say to start, so the stage stays ${p.stage}. Answer what they wrote, and ask them in one plain question whether to start the pilot. If they have already answered that, use ask_owner`);
+        if (namesOwnPrice(ctx, p)) return refuse('they name a price or a discount that is not ours, so this is no yes to our price. Tell them the price in force with its placeholder, and ask in one plain question whether to start at that price');
+        if (!agreesToOurs(ctx, p)) return refuse(`their last mail does not clearly say to start, so the stage stays ${p.stage}. Answer what they wrote, and ask them in one plain question whether to start the pilot. If they have already answered that, use ask_owner`);
       }
       const products = ctx.engine.registry.current(ctx.event.session_id, 'products', ctx.now);
       if (i.product_id && !products.some((x) => x.id === i.product_id)) return refuse(`unknown product ${i.product_id}`);
@@ -367,10 +382,16 @@ export const TOOLBOX: Record<string, Tool> = {
     },
   }),
   record_opt_out: def({
-    description: 'This prospect wants no more messages. Permanent.',
-    input: z.object({ why: text(300) }),
+    description: 'The person who wrote wants no more messages from us. Permanent. Not for somebody else they write about. their_words: the exact words, copied from their mail, in which they ask for this.',
+    input: z.object({ why: text(300), their_words: text(500) }),
     single: true,
-    run: (ctx) => ({ ok: true, message: 'saved', effect: optOut(ctx.engine, ctx.event, person(ctx), ctx.now) }),
+    run: (ctx, i) => {
+      const p = person(ctx);
+      const said = ctx.event.body.type === 'owner_answer' ? String(ctx.event.body.text ?? '') : `${String(ctx.event.body.subject ?? '')}\n${exchange(ctx, p).theirs}`;
+      if (notSaid(said, [i.their_words])) return refuse('these words are not in their mail. Copy the exact words in which they ask to be left alone; if there are none, this is no opt-out');
+      if (ctx.event.body.type !== 'owner_answer' && wishOf(ctx, p, i.their_words).others) return refuse(`part of these words is about somebody else, or invites an answer, and that is no opt-out of ${p.name}. If ${p.name} asks to be left alone too, call this again with only the words that say so; if not, answer what ${p.name} wrote. If you are not sure, call ask_owner with unclear set to true`);
+      return { ok: true, message: 'saved', effect: optOut(ctx.engine, ctx.event, p, ctx.now) };
+    },
   }),
   ask_owner: def({
     description: 'Ask the owner a question you cannot answer from the context, or what to do when it is unclear what the person wants.',
@@ -493,6 +514,10 @@ export const TOOLBOX: Record<string, Tool> = {
     run: (ctx, i) => ({ ok: true, message: 'ok', effect: ctx.subject ? { records: [{ t: 'no_reply', subject: ctx.subject, reason: i.why }] } : {} }),
   }),
 };
+
+/** What in this text can be this person's own wish to be left alone, and whether any of it cannot. */
+export const wishOf = (ctx: Pick<RunContext, 'engine' | 'event' | 'now'>, p: Prospect, words: string): { own: string; others: boolean } =>
+  ownWish(words, ctx.engine.crm.owner(ctx.event.session_id, ctx.now).opt_out_words, ctx.engine.crm.colleagues(ctx.event.session_id, p).map((x) => x.name));
 
 export function optOut(engine: Engine, event: StoredEvent, p: { id: string; email: string | null }, now: number): Decision {
   const stage = engine.crm.owner(event.session_id, now).pipeline.opted_out;

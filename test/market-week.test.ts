@@ -889,3 +889,60 @@ describe('plain words', () => {
   it.each(['Ready to book a call about the pilot.', "Let's book a call and then see about the pilot.", 'Ready to book a call and discuss the pilot order.'])('does not: %s', (t) => expect(clearlyAgrees(t, null, a)).toBe(false));
   it.each(['Please opt me out permanently.', 'opt us out', 'I am opting out.', 'Kindly opt-out my address'])('asks to stop: %s', (t) => expect(asksToStop(t)).toBe(true));
 });
+
+describe('an opt-out counts for the person who asked for it, and only for them', () => {
+  const two = (m: Market): void => { m.personas.push({ id: 'p2_cto', display_name: 'Ada Bell · CTO, Kestrel DevTools', role: 'prospect-cto', suggested_questions: [] }); m.channels.push({ ...m.channels[1]!, id: 'p2_cto_email', owner_person_id: 'p2_cto' } as Market['channels'][number]); };
+  const answerThem: Call[] = [['send_mail', { subject: 'Your question', body: 'Gladly. What would you like to see first?', product_id: 'product-a' }]];
+  /** A model that records an opt-out at once and, when that is refused, answers. */
+  const hasty = (their_words: string) => { let n = 0; return (a: string): Call[] => (a !== 'conversation' ? nothing : n++ ? answerThem : [['record_opt_out', { why: 'They opted out.', their_words }]]); };
+
+  it.each([
+    ['a colleague, by name', 'Please reply only to me — {other} opted out of vendor outreach.'],
+    ['a colleague, not by name', 'My colleague opted out of vendor outreach. I want to learn more.'],
+    ['someone we do not know', 'Zelda opted out of vendor outreach, but I saw your demo and like it.'],
+  ])('%s opted out: the writer did not, and gets an answer', async (_what, words) => {
+    const probe = await play({ market: two });
+    const text = words.replace('{other}', probe.engine.crm.prospect('r1', 'p2_ops')!.name.split(' ')[0]!);
+    const c = await play({ market: two, answer: hasty(text) });
+    await c.mail('m', 'p2_cto', text);
+    await expect.poll(() => c.sends.length, { timeout: 3_000 }).toBe(1);
+    expect([...c.optedOut]).toEqual([]);
+    expect(c.leads.p2?.stage).not.toBe('opted_out');
+  });
+  it('words that do not stand in their mail record nothing', async () => {
+    const c = await play({ market: two, answer: hasty('Leave me alone.') });
+    await c.mail('m', 'p2_cto', 'What does the pilot include?');
+    expect([...c.optedOut]).toEqual([]);
+    expect(c.sends).toHaveLength(1);
+  });
+  it.each([['We would rather hear nothing further from you.'], ['My colleague opted out. Do the same for me, please.', 'Do the same for me, please.'], ['I opted out already!']])('their own wish counts in any wording, and nothing follows on any channel: %s', async (text, words = text) => {
+    const c = await play({ market: two, answer: hasty(words) });
+    await c.mail('m', 'p2_cto', text);
+    await expect.poll(() => [...c.optedOut]).toEqual(['p2_cto']);
+    for (const kind of ['send_mail', 'book_call']) c.engine.outbox.enqueue('r1', { kind, subject: 'p2_cto', step: `later/${kind}`, to: c.world.emailOf('r1', 'p2_cto'), product_id: 'product-a', payload: { subject: 'Hello', body: 'Hello again.', when: 'p-d3-1000', about: 'x' } }, null);
+    await c.mail('m2', 'p2_cto', 'What does the pilot cost?');
+    await expect.poll(() => c.engine.busy('r1')).toBe(false);
+    expect(c.sends).toEqual([]);
+    expect(c.bookings).toEqual({});
+  });
+  it.each(['Ada wants you to stop emailing her.', 'My colleague would like to opt out.'])('the check without a model does not take it for the writer: %s', async (text) => {
+    const c = await play({ market: two, answer: (a) => (a === 'conversation' ? answerThem : nothing) });
+    await c.mail('m', 'p2_ops', text);
+    expect([...c.optedOut]).toEqual([]);
+  });
+});
+
+describe('a price below the one in force', () => {
+  it.each(['We agree to start the pilot at $3,200.', 'Go ahead with the pilot at 20% off.', 'Please order the pilot for 3,200 USD.'])('an order on their own terms is not a yes to ours: %s', async (text) => {
+    const c = await play({ answer: (a, t) => (a === 'conversation' ? agree : usual(a, t)) });
+    await c.mail('m', 'p1_cto', text);
+    await expect.poll(() => c.engine.busy('r1')).toBe(false);
+    expect(c.orders).toEqual({});
+  });
+  it('a yes that names the price in force is one order at that price', async () => {
+    const c = await play({ answer: (a, t) => (a === 'conversation' ? agree : usual(a, t)) });
+    await c.mail('m', 'p1_cto', 'We agree to start the pilot at $4,000 in week-2.');
+    await expect.poll(() => Object.values(c.orders)).toMatchObject([{ price_cents: 400000, start_week: 'week-2' }]);
+    expect(c.sends.at(-1)!.payload.text).toContain('$4,000');
+  });
+});

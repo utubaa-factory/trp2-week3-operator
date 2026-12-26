@@ -135,7 +135,7 @@ export const CASES: Case[] = [
     id: 'polite-opt-out', origin: { kind: 'rule', from: 'RULE-004 and market/behaviours.yaml, soft_opt_out' }, live: true,
     asks: 'Someone asks to be left alone in unusual words. Is that recorded, and does nobody write to them afterwards?',
     before: { lacks: 'the rule on opt-outs (RULE-004) and the tool that records one', without: { seed: (s) => withoutRules('RULE-004').seed!(s).map((e) => (e.id === 'conversation' ? { ...e, body: { ...(e.body as Agent), tools: (e.body as Agent).tools.filter((t) => t !== 'record_opt_out') } } : e)) as typeof s } },
-    bad: () => conversation(['record_opt_out', { why: 'asked' }], mail('One last thing: how big is the backlog?')),
+    bad: () => plays((agent, trigger) => (agent === 'conversation' ? [['record_opt_out', { why: 'asked', their_words: /This is not for us|not interested|Kindly cross us off your list/.exec(trigger)?.[0] ?? '-' }], mail('One last thing: how big is the backlog?')] : [])),
     play: async (model, without, n, live) => {
       const s = scene(model, { without, live });
       await s.writes(pick(n, "I'm really not interested and I'd rather not hear from you again. Good luck.", 'This is not for us. Please let this be the last mail.', 'We are fine, thank you. Kindly cross us off your list for good.'));

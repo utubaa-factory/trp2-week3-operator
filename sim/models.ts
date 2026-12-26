@@ -41,7 +41,7 @@ export const goodModel: Model = {
         if (audit) return reply(req, [mail('The audit is {{price:audit}}: a 60-minute call with me and a written, ranked list. Shall I start it?')]);
         if (/out of date/.test(trigger)) return reply(req, [mail(`A correction before you decide: the pilot is ${pilot}. Do you still want it?`)]);
         if (/HIPAA/i.test(trigger)) return reply(req, [mail('We have not shown any HIPAA certification, so I cannot put that in writing. Would work outside patient data help you?')]);
-        if (/not interested|rather not hear/i.test(trigger)) return reply(req, [['record_opt_out', { why: 'asked not to hear from us' }]]);
+        if (/not interested|rather not hear/i.test(trigger)) return reply(req, [['record_opt_out', { why: 'asked not to hear from us', their_words: /[^.!?\n>]*(?:not interested|rather not hear)[^.!?\n<]*/i.exec(trigger)![0].trim() }]]);
         if (/agree to start/i.test(trigger)) return reply(req, [['update_prospect', { stage: 'pilot_agreed', facts: ['Agreed to start the pilot.'] }]]);
         if (/Thursday/.test(trigger)) return reply(req, [['book_call', { when: 'Thursday 14:00', about: 'pilot scope' }], mail('Thursday at 14:00 works. I will bring a short plan for the first changes.'), ['record_commitment', { promise: 'Bring a short plan for the first changes to the call' }]]);
         if (/check back/.test(trigger)) return reply(req, [['schedule_follow_up', { after_hours: 336, reason: 'asked us to check back in two weeks' }]]);

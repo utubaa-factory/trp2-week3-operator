@@ -38,6 +38,9 @@ export type Agreement = z.infer<typeof Agreement>;
 /** Words that state something as a fact. `unless`: a sentence with one of these does not state it. */
 const Statement = z.object({ says: Words, unless: Words }).strict();
 export type Statement = z.infer<typeof Statement>;
+/** Whose wish to be left alone is it? `others` and `news` point to somebody else, `self` to the writer, `invites` asks for an answer unless one of `denies` is with it. */
+const OptOutWords = z.object({ self: Words, others: Words, news: Words, invites: Words, denies: Words }).strict();
+export type OptOutWords = z.infer<typeof OptOutWords>;
 /** How a rule in plain words asks for a yes first: one sentence with a demand, a word for approval and the thing, and none of `unless`. */
 /** `sizes`: is this also held to a rule for companies of some size, only to those, or never? */
 const AsksFirst = z.object({ demands: Words, approval: Words, things: Words, unless: Words, sizes: z.enum(['also', 'only', 'never']).default('also') }).strict();
@@ -72,6 +75,7 @@ export const Owner = z
       .refine((p) => [...p.closed, p.opted_out, ...(p.handed_over ? [p.handed_over] : []), p.agreement.stage, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),
     attachment_news: Statement.optional(),
     promises: Statement.optional(),
+    opt_out_words: OptOutWords,
     /** How someone says that we already agreed to better terms. If we have no record of it, the owner gets them. */
     claimed_deal: z.object({ says: Words, about: Words, unless: Words }).strict().optional(),
     follow_up: z.object({ after_hours: z.array(z.number().positive()) }).strict(),

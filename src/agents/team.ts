@@ -8,9 +8,8 @@ import type { Rec } from '../store/crm.ts';
 import { quote, quoteOutside } from './context.ts';
 import { runAgent } from './executor.ts';
 import { applyChange, PRICE_HOLD } from '../policy/owner-changes.ts';
-import { claimsUnknownDeal, exchange, mergeDecisions, optOut, orderWillAsk, templateMail, TOOLBOX } from './tools.ts';
+import { agreesToOurs, claimsUnknownDeal, mergeDecisions, optOut, orderWillAsk, templateMail, TOOLBOX, wishOf } from './tools.ts';
 import { sha256 } from '../hash.ts';
-import { clearlyAgrees } from '../policy/agreement.ts';
 
 type Body = Record<string, unknown>;
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
@@ -91,16 +90,15 @@ export function team(model: Model): (engine: Engine) => Handler {
         }
         const inbound: Rec[] = [{ t: 'inbound', subject: p.id, title: str(body.subject), body: text }];
         if (p.stage === pl.opted_out) return { records: inbound, actions: [{ kind: 'notify_owner', subject: p.id, step: event.event_key, payload: { note: `${p.name} asked for no messages earlier and has now written to us. I have not replied.` } }] };
-        if (asksToStop(`${str(body.subject) ?? ''}\n${text}`)) return mergeDecisions([{ records: inbound }, optOut(engine, event, p, now)]);
+        if (asksToStop(wishOf({ engine, event, now }, p, `${str(body.subject) ?? ''}\n${text}`).own)) return mergeDecisions([{ records: inbound }, optOut(engine, event, p, now)]);
         // Someone at their company said no for themselves only: this person wrote on their own, and only they get an answer.
         const colleague = crm.colleagues(s, p).some((x) => x.stage === pl.opted_out);
         const noted: Decision = colleague ? { actions: [{ kind: 'record_colleague', subject: p.id, step: 'colleague', payload: { note: `${p.name} wrote to us on their own: ${text.slice(0, 500)}` } }] } : {};
         // They did reply, whatever the agent makes of it; later stages build on that.
         if (pl.moves.reply) commitFirst(engine, event, [{ t: 'stage', subject: p.id, stage: pl.moves.reply }]);
-        const { theirs, ours } = exchange({ engine, event, now, subject: p.id, ownerText: null }, p);
         const me = { engine, event, now, subject: p.id, ownerText: null };
         const claimed = pl.handed_over !== undefined && claimsUnknownDeal(me, p);
-        const yes = !claimed && crm.canMove(s, crm.prospect(s, p.id)!.stage, pl.agreement.stage, now) && clearlyAgrees(theirs, ours, pl.agreement);
+        const yes = !claimed && crm.canMove(s, crm.prospect(s, p.id)!.stage, pl.agreement.stage, now) && agreesToOurs(me, p);
         const hint = yes ? `\nThis mail passes our check for a clear yes. If you read it the same way, set stage ${pl.agreement.stage} now. If you do not, ask them in one plain question.${orderWillAsk({ engine, event, now, subject: p.id, ownerText: null }, crm.prospect(s, p.id)!) ? ' A rule wants the owner\'s yes for this order. The order asks for it by itself, so do not hand them over and do not ask the owner; tell them it waits for that yes.' : ''}` : claimed ? '\nThey say we agreed to better terms, but we have no record of that. Only the owner can settle it, so they are handed to the owner now. Do not ask the owner and do not order anything. With send_mail, tell them plainly that we have no record of it, what the price is, and that the owner will look at it.' : '';
         const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}${hint}`, type, p.id, null, needsOutcome(p.id));
         const settled = answered(d, crm.prospect(s, p.id)!.stage) || (!text.includes('?') && hasReason(d));

@@ -59,6 +59,13 @@ attachment_news:
 promises:
   says: [i will, i'll, we will, we'll, i am going to, i'm going to, we are going to, we're going to, you will have, you'll have, you will get, you'll get, you will receive, you'll receive]
   unless: [not, never, no longer, will need, i'll need, we'll need, be happy to, be glad to]
+# An opt-out counts for the person who asks for it ("I" always points to them). A part of a mail about somebody else, or one that invites an answer, is no opt-out of the writer.
+opt_out_words:
+  self: [i'm, i'd, me, we, we're, we'd, us, myself, ourselves]
+  others: [colleague, colleagues, coworker, co-worker, teammate, boss, manager, she, he, her, him, his, they, them, their]
+  news: [opted out, unsubscribed, asked, wants, does not want, would like]
+  invites: [reply only to me, only reply to me, reply just to me, reply to me, write only to me]
+  denies: [not, never, no, stop, quit, cease, no longer, without]
 follow_up: { after_hours: [72, 168] }
 # Learning: a chance is written down when someone enters a stage, and scored by what then happened. Priors are guesses.
 forecasts: { target: call_booked, within_days: 14, prior_weight: 5, prior: { qualified: 0.2, contacted: 0.2, replied: 0.5 } }
