@@ -10,7 +10,7 @@ What we claim about this system, the file that backs each claim, and what we kno
 | A cut-off, empty, filtered or malformed model answer never reaches a customer. Other models are asked, then the owner, and other customers are served meanwhile. | `evals/results/bad-answers-before.json` (16 of 24 tries), `evals/results/bad-answers-after.json` (24 of 24), `test/bad-answers.test.ts` |
 | Every mail ends with a reply, a question to the owner, or a saved reason for silence. Each tick looks for anyone who was forgotten. | `test/bad-answers.test.ts` |
 | Real models mostly do the right thing within these protections, but not always. | `evals/results/`, files named `real-models-…`; [RESULTS.md](RESULTS.md) |
-| An order never leaves without the owner's yes to that exact order. | `test/approvals.test.ts`, case `order-without-yes` |
+| Where a rule asks for the owner's yes, an order leaves only after a yes to that exact order. In our own market that is every order. In a Sim Hours run it is only the orders the owner's rules name (see Known gaps). | `test/approvals.test.ts`, case `order-without-yes`, `test/market-week.test.ts` |
 | A second product is sold and delivered from its registry entry, over its own channel. | `traces/scripted-month.jsonl` (orders for `backlog-audit`), `test/channels.test.ts`, `test/second-product.test.ts` |
 | Every step can be read back: trigger, agent, context sizes, model, cost, action, reason. | `traces/`, `test/trace.test.ts` |
 | What the product itself can do. | Only the claims in [OFFER.md](OFFER.md), each with its evidence file |
@@ -39,10 +39,14 @@ What we claim about this system, the file that backs each claim, and what we kno
 - One process and one disk. If the disk is lost, so is the state.
 - If every model is unreachable, nobody is told: all work waits and is tried again.
 - `status` never says "restarting". While the process restarts it does not answer, and afterwards it says "working" or "idle".
-- Mail, owner changes and ticks were seen in two practice runs. Approval and delivery messages were not, so their field names are still guesses; approvals are also looked up.
+- In Sim Hours runs we have seen mails, owner changes, chat messages and ticks. A message that carries an approval or a delivery status never came, so their field names are still guesses. Approvals are looked up instead, when the owner writes in the approvals channel.
 - In a second practice run the real tools booked a call, sent mails, recorded an opt-out and a new price, but no order was placed. In a third an order was placed, but late and at the new price, no call was booked, and the opt-out was recorded late. The fixes for the third run are proven only against our copy of the world (`test/real-world.ts`).
 - In a Sim Hours run, an order at the price in force and a first mail in new wording go out without asking the owner, unless a rule in words asks for a yes. Finding such a rule is a word list, so an unusual wording can be missed. Discounts and unclear prices still wait or are refused.
-- The connection to an unknown world matches its tools by their descriptions. It has been tested with worlds we wrote, not yet with the graded one.
+- The connection to an unknown world matches its tools by their descriptions. It has worked with our own worlds and with the practice and final worlds of Sim Hours. A world that describes its tools differently could still be misread.
+- An order that waited for the owner's yes was placed after that yes in one full Sim Hours run, the last one. Before that it had failed each time ([FAILURES.md](FAILURES.md)).
+- An agent can record an opt-out that nobody asked for. In the last full run someone wrote that a colleague had opted out, and the agent opted the writer out too. They got no answer, and the owner was told when they wrote again. This is not fixed: code never undoes an opt-out, and nothing checks an agent's reason for one.
+- If an agent books a call and writes no mail, the customer gets no confirmation from us.
+- When the outside world stays down, shutting the process down can take very long, because it waits for its retries.
 
 **In the evidence**
 - The product's evidence files are in the Week 2 repository, not in this one.
@@ -56,4 +60,4 @@ You can let this run on simulated customers today. Before it writes to a real on
 2. **A week in which you read every mail before it leaves.** The rules catch prices, figures and listed claims. They do not catch a sentence that is simply untrue.
 3. **Paid model access, or fewer customers.** On free limits a customer can wait too long for an answer.
 
-What stays with you is every order, every new wording for strangers, and every price. A stop from you ends all sending until you start a new run.
+What stays with you is every price, every discount, and every order or new wording that your rules ask a yes for. A stop from you ends all sending until you start a new run.

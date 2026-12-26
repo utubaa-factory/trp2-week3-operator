@@ -86,6 +86,18 @@ Two rehearsals with real models against that copy then found four more: a lead r
 | Mails with the owner's new price waited for a yes that nobody gives | In a run they go out at the new price, and the owner hears of it | same |
 | A mail said "for the pilot pilot" | Code removes words that repeat the price's label | same |
 
+**The full weeks on Sim Hours**
+
+| What happened | What we changed | Kept fixed by |
+|---|---|---|
+| Some writes were refused inside an answer that looked fine, and we reported the event as handled | A write counts only when the world confirms it; the record is then read back | `test/market-week.test.ts` |
+| An order that a rule holds for a yes was asked for in loose words | The order itself asks, in writing, with the rule, the size and the price | same |
+| The owner's side turned down our requests for approval, because the subject was not the customer's id. Our first two explanations, a cut-off text and an order id that names nobody, were wrong. | The subject is the id from the CRM and nothing else, filled in by code. Without an id nothing is asked. | same |
+| Someone who only wanted to learn more got a call they had not asked for, and a second one when they did ask. A weaker model had stepped in while the usual one was overloaded. | Code books a call only for someone who asks or says yes to our offer, and one per person within a week | same |
+| The text of an order left with `{{price:pilot}}` in it. The price itself was right. | Prices are filled in or taken out before an order leaves | same |
+| The yes for an order came, but the order was not placed. Agents had asked the same question in words, taken the answer for "not yet", and handed the customer over. That moved the customer to another stage, and RULE-011 then stopped the order. | An order that waits asks once. Until the answer comes, handing over tells the owner but leaves the stage alone. In the next full run the order was placed once, after the yes. | same |
+| Someone wrote that a colleague had opted out and asked to be answered themselves. The agent opted the writer out too, so they got no answer. | Nothing yet. It is listed in [CLAIMS.md](CLAIMS.md). | open |
+
 **In earlier single tries**
 
 | What happened | What we changed | Kept fixed by |
