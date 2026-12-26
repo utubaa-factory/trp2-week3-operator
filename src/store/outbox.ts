@@ -114,6 +114,11 @@ export class Outbox {
     return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='place_order' AND state IN ('done','sending','uncertain') AND json_extract(action,'$.subject')=?").get(sessionId, subject) !== undefined;
   }
 
+  /** An order for them that is not placed yet: it waits for the owner's yes, or for its turn. */
+  orderWaiting(sessionId: string, subject: string): boolean {
+    return this.db.prepare("SELECT 1 FROM outbox WHERE session_id=? AND kind='place_order' AND state IN ('ready','held') AND json_extract(action,'$.subject')=?").get(sessionId, subject) !== undefined;
+  }
+
   /** How often an agent asked the owner about this person. */
   questions(sessionId: string, subject: string): number {
     return (this.db.prepare("SELECT COUNT(*) n FROM outbox WHERE session_id=? AND kind='ask_owner' AND json_extract(action,'$.subject')=? AND json_extract(action,'$.payload.failed_send') IS NULL AND json_extract(action,'$.payload.failed_event') IS NULL").get(sessionId, subject) as { n: number }).n;

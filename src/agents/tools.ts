@@ -66,6 +66,12 @@ export function orderWillAsk(ctx: RunContext, p: Prospect): boolean {
   if (!clearlyAgrees(theirs, ours, agreement) || crossesLimit(theirs, active.flatMap((x) => x.body.limits.flatMap((l) => l.terms)))) return false;
   return ctx.engine.outbox.asksFor(s, { kind: 'place_order', subject: p.id, step: 'order' }) !== undefined;
 }
+/** They just reached the agreed stage and a rule wants the owner's yes: the order that follows asks for it, so a question in words would only ask twice. */
+const orderAsksNow = (ctx: RunContext): boolean => {
+  const p = ctx.subject ? ctx.engine.crm.prospect(ctx.event.session_id, ctx.subject) : undefined;
+  return ctx.event.body.type === 'stage_changed' && ctx.event.body.stage === pipeline(ctx).agreement.stage && !!p?.product_id
+    && ctx.engine.outbox.asksFor(ctx.event.session_id, { kind: 'place_order', subject: p.id, step: 'order' }) !== undefined;
+};
 const pipeline = (ctx: RunContext) => ctx.engine.crm.owner(ctx.event.session_id, ctx.now).pipeline;
 const fromOwner = (ctx: RunContext): string => {
   if (ctx.ownerText === null) throw new Error('only an instruction from the owner can change this');
@@ -370,7 +376,7 @@ export const TOOLBOX: Record<string, Tool> = {
     description: 'Ask the owner a question you cannot answer from the context, or what to do when it is unclear what the person wants.',
     input: z.object({ question: text(600), unclear: z.boolean().optional().describe('true when you cannot tell what the person wants') }),
     single: true,
-    run: (ctx, i) => ctx.tools?.includes('hand_to_owner') && ctx.subject && ctx.engine.outbox.questions(ctx.event.session_id, ctx.subject) >= MAX_QUESTIONS ? refuse('the owner was asked about this person before; answer with what you know, or use hand_to_owner') : act(ctx, { kind: 'ask_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: { question: `${i.unclear ? 'UNCLEAR what they want. ' : ''}${readable(ctx, i.question)}`, ...(i.unclear ? { unclear: true } : {}) } }),
+    run: (ctx, i) => orderAsksNow(ctx) ? refuse("the order asks the owner for approval by itself. Place it with place_order; it waits for the owner's yes") : ctx.tools?.includes('hand_to_owner') && ctx.subject && ctx.engine.outbox.questions(ctx.event.session_id, ctx.subject) >= MAX_QUESTIONS ? refuse('the owner was asked about this person before; answer with what you know, or use hand_to_owner') : act(ctx, { kind: 'ask_owner', subject: ctx.subject ?? 'owner', step: ctx.event.event_key, payload: { question: `${i.unclear ? 'UNCLEAR what they want. ' : ''}${readable(ctx, i.question)}`, ...(i.unclear ? { unclear: true } : {}) } }),
   }),
   hand_to_owner: def({
     description: 'Give this prospect to the owner because only they can help: something we do not offer, or a decision that is not yours. Also tell the prospect with send_mail.',
@@ -381,12 +387,15 @@ export const TOOLBOX: Record<string, Tool> = {
       const stage = pipeline(ctx).handed_over;
       if (!stage) return refuse('this owner takes nobody over; use ask_owner');
       if (orderWillAsk(ctx, p)) return refuse(`they said yes, and the order asks the owner for approval by itself. Set stage ${pipeline(ctx).agreement.stage} with update_prospect, and tell them with send_mail that it waits for the owner's yes`);
+      const tell = { kind: 'notify_owner' as const, subject: p.id, step: `handed/${ctx.event.event_key}`, payload: { note: `${p.name}${p.company ? `, ${p.company},` : ''} needs you: ${readable(ctx, i.reason)}` } };
+      // Handing them over would close the order, and the owner's yes to it would come to nothing. A deal we never made is different: then the order itself is in doubt.
+      if (ctx.engine.outbox.orderWaiting(ctx.event.session_id, p.id) && !claimsUnknownDeal(ctx, p)) return { ok: true, message: "the owner is told. Their order still waits for the owner's yes, so their stage stays", effect: { actions: [tell] } };
       if (p.stage !== stage && !ctx.engine.crm.canMove(ctx.event.session_id, p.stage, stage, ctx.now)) return refuse(`a prospect at ${p.stage} cannot move to ${stage}`);
       return { ok: true, message: 'handed over', effect: {
         records: [{ t: 'stage', subject: p.id, stage }],
         actions: [
           { kind: 'update_pipeline', subject: p.id, step: `stage/${stage}`, payload: { stage, reason: i.reason } },
-          { kind: 'notify_owner', subject: p.id, step: `handed/${ctx.event.event_key}`, payload: { note: `${p.name}${p.company ? `, ${p.company},` : ''} needs you: ${readable(ctx, i.reason)}` } },
+          tell,
         ],
       } };
     },
