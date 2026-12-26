@@ -1,7 +1,7 @@
 {
  "made_at": "2026-12-25T11:52:44.296Z",
  "command": "npm run evals:bad-answers -- --name before",
- "commit": "cee4c13",
+ "commit": "d59a5f2",
  "uncommitted_changes": false,
  "tries": 24,
  "passed": 16,
