@@ -37,6 +37,18 @@ export function checkReply(tool: ToolName, reply: unknown): Answer {
   return reply as Answer;
 }
 
+/**
+ * Sim Hours saves a reply that holds a number with a decimal point as empty (tutors, 26 Dec 2026). No field that must be there
+ * is such a number, so it is left out; in a list it becomes text, so that the others keep their place. `found` names the fields.
+ */
+export function withoutDecimals(v: unknown, found: string[], path: string[] = []): unknown {
+  const bad = (x: unknown): boolean => typeof x === 'number' && !Number.isSafeInteger(x);
+  const at = (k: string | number, x: unknown): boolean => bad(x) && found.push([...path, k].join('.')) > 0;
+  if (Array.isArray(v)) return v.map((x, i) => (at(i, x) ? String(x) : withoutDecimals(x, found, [...path, String(i)])));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k, x]) => !at(k, x)).map(([k, x]) => [k, withoutDecimals(x, found, [...path, k])]));
+  return v;
+}
+
 type Input = Record<string, unknown>;
 type Answer = Record<string, unknown>;
 export type FrontDoorOptions = {
@@ -55,6 +67,7 @@ export type FrontDoorOptions = {
   restarting?: () => boolean;
   /** Called with an error that would have cost an event its answer. */
   onError?: (message: string, eventId: string) => void;
+  log?: (message: string, extra?: Record<string, unknown>) => void;
   /** Never saved, wherever they turn up. The run's world token is added to these. */
   secrets?: string[];
 };
@@ -164,5 +177,12 @@ export function operatorTools(engine: Engine, o: FrontDoorOptions): Record<ToolN
       return sessions.remember(s.id, 'stop', id, { stopped: landed, open_actions: engine.openActions(s.id) });
     },
   };
-  return Object.fromEntries(Object.entries(tools).map(([name, run]) => [name, async (i: Input) => checkReply(name as ToolName, await run(i))])) as typeof tools;
+  /** The last step before a reply leaves, saved ones included. */
+  const leave = (tool: ToolName, reply: Answer): Answer => {
+    const fields: string[] = [];
+    const out = withoutDecimals(reply, fields);
+    if (fields.length) o.log?.('decimal taken out of a reply', { tool, fields });
+    return checkReply(tool, out);
+  };
+  return Object.fromEntries(Object.entries(tools).map(([name, run]) => [name, async (i: Input) => leave(name as ToolName, await run(i))])) as typeof tools;
 }

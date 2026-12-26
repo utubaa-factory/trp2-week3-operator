@@ -99,6 +99,36 @@ describe('what deliver says', () => {
   });
 });
 
+describe('no number with a decimal point leaves: Sim Hours saves such a reply as empty', () => {
+  /** Every number in the JSON as it is sent, outside of texts. */
+  const numbers = (r: unknown): string[] => JSON.stringify(r).replace(/"(?:[^"\\]|\\.)*"/g, '""').match(/-?\d[\d.eE+-]*/g) ?? [];
+  const sound = (r: unknown, id: string) => {
+    expect(numbers(r).filter((n) => !/^-?\d+$/.test(n))).toEqual([]);
+    expect(r).toMatchObject({ event_id: id, status: expect.stringMatching(/^(handled|deferred|ignored|accepted)$/) });
+  };
+  it('on every path: no run, done, unknown kind, not done, out of time, an error, a repeat, after a stop', async () => {
+    const done = open(); sound(await done.deliver('a'), 'a');
+    await done.begin();
+    const first = await done.deliver('b'); sound(first, 'b');
+    expect(JSON.stringify(await done.deliver('b'))).toBe(JSON.stringify(first));
+    sound(await done.deliver('c', 'made.up', {}), 'c'); sound(await done.deliver('t', 'tick', {}), 't');
+    const failed = open(sends(new Refused('no'))); await failed.begin(); sound(await failed.deliver(), 'e1');
+    const slow = open({ door: { waitMs: 60 }, decide: () => new Promise((r) => setTimeout(() => r({}), 300)) }); await slow.begin(); sound(await slow.deliver(), 'e1');
+    const broken = open({ door: { before: async () => { throw new Error('disk full'); } } }); await broken.begin(); sound(await broken.deliver(), 'e1');
+    await done.door.stop({ stop_id: 's', reason: 'r' }); sound(await done.deliver('d'), 'd');
+  });
+  it('an old saved reply that holds one is sent without it, the same each time, and nothing is done again', async () => {
+    const seen: unknown[] = [];
+    const c = open({ door: { log: (m, x) => seen.push([m, x]) } }); await c.begin();
+    c.engine.sessions.remember('r9', 'deliver', 'old', { event_id: 'old', status: 'handled', ack: [0.5, 2], usage: { tokens_in: 12, cost_usd: 0.25, deep: [{ x: 1.5, y: 3 }] } });
+    const r = await c.deliver('old');
+    expect(r).toEqual({ event_id: 'old', status: 'handled', ack: ['0.5', 2], usage: { tokens_in: 12, deep: [{ y: 3 }] } });
+    expect(await c.deliver('old')).toEqual(r);
+    expect(seen[0]).toEqual(['decimal taken out of a reply', { tool: 'deliver', fields: ['ack.0', 'usage.cost_usd', 'usage.deep.0.x'] }]);
+    expect(c.engine.db.prepare("SELECT COUNT(*) n FROM event WHERE event_key='old'").get()).toMatchObject({ n: 0 });
+  });
+});
+
 describe('what status says', () => {
   it('idle before and after work, stopped after a stop', async () => {
     const c = open(); await c.begin();
