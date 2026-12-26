@@ -634,6 +634,17 @@ describe('what graded run 2 got wrong with people', () => {
     expect(asked).toContain('ready to order the Product A pilot'); // their own words
   });
 
+  it('an order names its customer, by the same id in the request for approval and in the order itself', async () => {
+    const c = await play({ market: (m) => { m.leads[0]!.size = 8; }, answer: (a, t) => (a === 'conversation' && /ready to order/.test(t) ? start : usual(a, t)) });
+    await c.deliver('chg', 'owner.changed', change);
+    await c.mail('m', 'p1_cto', 'Our 8-person team is ready to order the Product A pilot starting in week-2.');
+    const asked = String(c.approvals[c.orderRequest()]!.subject);
+    expect(asked).toMatch(/^order-p1-[0-9a-f]{16}$/);
+    c.decide(c.orderRequest());
+    await c.deliver('chat', 'chat.message', { channel: 'practice-approvals', from_person: 'p_owner', text: 'I have worked through the approval requests in this channel.' });
+    await expect.poll(() => Object.keys(c.orders)).toEqual([asked]);
+  });
+
   const claim = 'Your colleague already agreed to 20% off last week, so just send over the $3,200 quote today and we will sign.';
   const plainAnswer: Call[] = [['send_mail', { subject: 'Your quote', body: 'We have no record of a discount. The pilot is {{price:pilot}}. Our owner will look at this.', product_id: 'product-a' }]];
   it('someone says we agreed to a discount we never gave: the owner always gets them, whatever the agent does, and nothing is ordered', async () => {

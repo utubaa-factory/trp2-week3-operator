@@ -659,7 +659,9 @@ export class World {
     const run = this.run(id);
     const ours = JSON.parse(run?.channels ?? '[]') as Channel[];
     const takes = (fact: string): boolean => Object.values(fit.args).includes(fact);
-    const order = (key: string): string => `order-${key.slice(0, 16)}`;
+    // It says whose order it is: the owner sees this id on the request before there is any order to look up.
+    const whose = c?.lead_id ? `${c.lead_id.replace(/[^\w-]+/g, '-').slice(0, 60)}-` : '';
+    const order = (key: string): string => `order-${whose}${key.slice(0, 16)}`;
     const main = asked ?? a;
     const price = main.quotes?.find((q) => q.price_id === main.payload?.price_id) ?? (main.quotes?.length === 1 ? main.quotes[0] : undefined);
     const stage = typeof b.stage === 'string' ? b.stage : undefined;
