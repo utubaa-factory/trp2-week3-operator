@@ -176,15 +176,17 @@ export type Need = z.infer<typeof Need>;
 /** How to recognise the tools of a world we have not seen, and which need each action has. */
 export const WorldNeeds = z
   .object({ id: Id, retryable: z.array(z.string()), too_early: z.array(z.string()).default([]), needs: z.record(Need), actions: z.record(z.string()),
+    /** After a write: the read that shows it, the fact it is found by, and the facts that must be the same there. */
+    checks: z.record(z.object({ need: z.string(), by: z.string().optional(), same: z.array(z.string()).min(1) }).strict()).default({}),
     /** Our stages in the world's words, the best first, and the reason we give. */
     stages: z.record(z.object({ as: z.array(z.string()), reason: z.string() }).strict()).default({}),
     /** What the owner's own people are asked before any work. */
     questions: z.array(z.string().max(500)).default([]),
     distrust: z.array(z.string().min(3)).default([]),
     /** What a world with its own products and people changes in our entries. */
-    run: z.object({ delivery_channel: z.string(), leads_start_at: z.string().optional(), /** Public posts written in one run, if the owner has a channel for them. */ posts: z.number().int().nonnegative().default(0), owner: z.record(z.unknown()).default({}), tiers: z.record(Tier).default({}), texts: z.record(z.string()).default({}), actions: z.record(Tier).default({}) }).strict().optional() })
+    run: z.object({ delivery_channel: z.string(), leads_start_at: z.string().optional(), /** Public posts written in one run, if the owner has a channel for them. */ posts: z.number().int().nonnegative().default(0), /** While spending does not pay back, more posts are tried: at most this many in all, this many days apart. */ posts_max: z.number().int().nonnegative().default(0), posts_apart_days: z.number().positive().default(3), owner: z.record(z.unknown()).default({}), tiers: z.record(Tier).default({}), texts: z.record(z.string()).default({}), actions: z.record(Tier).default({}) }).strict().optional() })
   .strict()
-  .refine((w) => Object.values(w.actions).every((n) => w.needs[n]), 'an action needs something that is not described');
+  .refine((w) => [...Object.values(w.actions), ...Object.values(w.checks).map((c) => c.need)].every((n) => w.needs[n]), 'an action needs something that is not described');
 export type WorldNeeds = z.infer<typeof WorldNeeds>;
 
 export const KINDS = { owner: Owner, products: Product, rules: Rule, actions: Actions, agents: Agent, models: Models, templates: Template, world: WorldNeeds } as const;

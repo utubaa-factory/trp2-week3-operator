@@ -34,6 +34,8 @@ export function errorOf(result: unknown): string | null {
   const data = dataOf(result);
   const words = typeof data === 'string' ? data : JSON.stringify(data) ?? '';
   if (isObj(result) && result.isError === true) return words || 'the tool reported an error';
+  // Graded run 2: a post on a channel that takes only pictures came back as ok, with the refusal one level further in.
+  if (isObj(data) && (data.status === 'error' || data.blocked === true || (isObj(data.response) && data.response.error))) return words;
   if (isObj(data) && (data.ok === false || data.success === false || (data.error !== undefined && data.error !== null && data.error !== false))) return words;
   return null;
 }

@@ -28,7 +28,9 @@ export async function fakeWorld(tools: FakeTool[], o: { failLists?: number; seri
   // The real server does one call at a time, and goes on with a call after its caller has given up.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(f: () => Promise<T>): Promise<T> => { if (!o.serial) return f(); const next = last.then(f); last = next.catch(() => {}); return next; };
-  const state = { failLists: o.failLists ?? 0, lists: 0, calls: [] as { name: string; args: Args }[], url: '' };
+  const state = { failLists: o.failLists ?? 0, lists: 0, calls: [] as { name: string; args: Args }[], url: '',
+    /** A gateway that fails: before the tool ran, or after it did its work. */
+    gateway: (_tool: string): 'before' | 'after' | undefined => undefined };
   const app = express();
   app.use(express.json());
   app.post('/mcp', async (req, res) => {
@@ -52,6 +54,14 @@ export async function fakeWorld(tools: FakeTool[], o: { failLists?: number; seri
     });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { void transport.close(); void server.close(); });
+    const broken = req.body?.method === 'tools/call' ? state.gateway(req.body.params.name) : undefined;
+    if (broken) {
+      const t = tools.find((x) => x.name === req.body.params.name)!;
+      state.calls.push({ name: t.name, args: req.body.params.arguments });
+      if (broken === 'after') await inTurn(async () => t.run(req.body.params.arguments));
+      res.status(502).type('html').send('<h1>502 Bad Gateway</h1>');
+      return;
+    }
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
   });

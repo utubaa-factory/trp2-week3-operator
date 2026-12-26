@@ -158,7 +158,9 @@ needs:
   page: { read: true, optional: true, verbs: [read, get], things: [policy, page, document], must: [page_id], fields: { page_id: [page_id, document_id] } }
   ask: { read: true, optional: true, verbs: [ask], things: [person, people, persona], must: [person_id, body], fields: { person_id: [persona_id, person_id], body: [question, text, message] } }
   slots: { read: true, optional: true, verbs: [list, get], things: [slot, availability], not: [book, create, reserve], must: [], fields: { person_id: [owner, owner_id, person_id] } }
-  # What our mails cost and brought, noted in the log at every tick.
+  order: { read: true, optional: true, verbs: [get, read], things: [order], not: [list, submit, create], must: [order_id], fields: { order_id: [order_id] } }
+  bookings: { read: true, optional: true, verbs: [list, get], things: [booking], not: [book, create, slot], must: [], fields: { cursor: [cursor] } }
+  # What our mails and posts cost and brought. Read at every tick; decides where the next post goes, or that there is none.
   metrics: { read: true, optional: true, verbs: [read, get], things: [metrics], must: [], fields: { cursor: [cursor] } }
   approval_status: { read: true, optional: true, verbs: [get, check, read], things: [approval], not: [request, create, submit], must: [approval_id], fields: { approval_id: [approval_id, request_id] } }
 # What each of our actions needs from the world. Anything not listed stays inside the agent.
@@ -174,6 +176,11 @@ actions:
   record_opt_out: opt_out
   record_colleague: colleague
   apply_policy: policy
+# After these writes the record is read back. If it does not show what we wrote, the write is repeated under the same key.
+checks:
+  place_order: { need: order, by: order_id, same: [lead, product_id, price, start_week] }
+  book_call: { need: bookings, by: when, same: [lead] }
+  update_pipeline: { need: lead, same: [stage] }
 # Our stage in the world's words, the best word first, where a tool allows only its own; an empty list: the world need not know.
 # reason: what the record says when no agent gave a reason.
 stages:
@@ -210,6 +217,9 @@ run:
   # The owner chose these leads, so no agent guesses who is worth a mail.
   leads_start_at: qualified
   posts: 1
+  # While all channels together cost more than they bring, another post is tried where no money was lost.
+  posts_max: 3
+  posts_apart_days: 3
   owner: { honor_old_quotes: false, follow_up: { after_hours: [] } }
   # Practice run 2: "I only decide exceptions in this channel. An order at the price in force does not need my approval unless
   # one of my rules asks for it." The gate still waits when a page, a person or a later message asks for a yes (asks_first).

@@ -14,7 +14,7 @@ import { dataOf, errorOf, idsIn, nextPage, objectsIn, peopleIn, saidIn, str } fr
 import { readEvidence, readProducts, readRules } from './brief.ts';
 import { fill, matchTools, type Fit, type Match } from './match.ts';
 import { Lane } from './lane.ts';
-import { channelsIn, contactsIn, leadsIn, ourMailChannel, ourPostChannel, ownerIn, teamChannel, type Channel, type Contact, type Lead } from './people.ts';
+import { channelsIn, contactsIn, leadsIn, moneyIn, ourMailChannel, ourPostChannel, ownerIn, teamChannel, type Channel, type Contact, type Lead, type Money } from './people.ts';
 
 type Json = Record<string, unknown>;
 type Log = (msg: string, extra?: Json) => void;
@@ -39,6 +39,9 @@ const QUESTION = 1;
 /** The CRM hears of an order from the delivery side, a moment after we do. */
 const CRM_WAIT_MS = 2_000;
 const CRM_TRIES = 4;
+/** So often a write whose record does not show it is repeated under its key, before the owner is told. */
+const WRITE_TRIES = 3;
+const DAY_MS = 86_400_000;
 /** The first event waits this long for us to know the business; after that it is stored and handled later. */
 const FIRST_WAIT_MS = QUESTIONS_MS + 5_000;
 /** What is good to know but not needed is given up after this. */
@@ -58,6 +61,7 @@ export class World {
   private readonly clients = new Map<string, Promise<Client>>();
   private readonly loops = new Map<string, Promise<void>>();
   private readonly lanes = new Map<string, Lane>();
+  private readonly money = new Map<string, Money>();
   private readonly closing = new AbortController();
   private readonly watching: Promise<void>[] = [];
   private readonly log: Log;
@@ -353,12 +357,27 @@ export class World {
     if (this.loops.has(id) && !this.known(id)) await Promise.race([this.settled(id), this.pause(this.o.firstWaitMs ?? FIRST_WAIT_MS)]);
     if (!this.ready(id) || !this.known(id)) return;
     this.engine.outbox.wake(id);
-    if (kind === 'tick') void this.look(id, 'metrics').then((m) => m === undefined || this.log('metrics', { run: id, metrics: m }), (e) => this.log('reading the metrics failed', { run: id, error: text(e) }));
+    if (kind === 'tick') void this.look(id, 'metrics').then((m) => m === undefined || this.spending(id, m), (e) => this.log('reading the metrics failed', { run: id, error: text(e) }));
     const who = str((payload as Json | null)?.from_person);
     await Promise.race([
       Promise.allSettled([this.readDecisions(id), this.readSlots(id), who && kind === 'mail.received' && !this.contact(id, who) ? this.meet(id, who, payload as Json) : undefined]),
       this.pause(FRESH_MS),
     ]);
+  }
+
+  /** What was spent and earned decides about more posts. Answers to people who wrote to us are never weighed against money. */
+  private spending(id: string, metrics: unknown): void {
+    this.log('metrics', { run: id, metrics });
+    const money = moneyIn(metrics);
+    this.money.set(id, money);
+    const sum = (k: 'spent' | 'earned'): number => Object.values(money).reduce((n, c) => n + c[k], 0);
+    const run = this.needs(id).run;
+    if (!run || !this.open_(id) || !this.fitFor(id, 'publish_post') || sum('spent') <= sum('earned')) return;
+    if (!ourPostChannel(JSON.parse(this.run(id)?.channels ?? '[]') as Channel[], money)) return;
+    const posts = this.db.prepare("SELECT state, virtual_ms at FROM event WHERE session_id=? AND event_key LIKE 'internal/post/%' ORDER BY seq").all(id) as { state: string; at: number }[];
+    const now = this.engine.sessions.get(id)!.virtual_ms;
+    if (posts.length >= run.posts_max || posts.some((p) => ['pending', 'processing'].includes(p.state) || now - p.at < run.posts_apart_days * DAY_MS)) return;
+    this.engine.events.put(id, `post/${posts.length + 1}`, { type: 'post_due' }, null, { origin: 'internal' });
   }
 
   /** Someone we were not told about writes: look them up again, and otherwise keep what their mail says about who they are. */
@@ -474,6 +493,7 @@ export class World {
       if (/time[ds]?[ -]?out|internal/i.test(error)) throw new Error(error);
       throw new (w.needs[need]!.optional ? NoTool : Refused)(error);
     }
+    await this.readBack(id, idemKey, a, fit, schema, args);
     const answer = dataOf(result);
     const ref = a.kind === 'request_approval' ? String(a.payload.ref) : idemKey;
     if (a.kind === 'book_call') {
@@ -484,7 +504,49 @@ export class World {
     // Ids we sent ourselves name a person or a product, not this action.
     const ours = new Set(Object.entries(fit.args).flatMap(([p, f]) => (['person_id', 'lead', 'email', 'product_id', 'channel'].includes(f) ? [String(args[p])] : [])));
     for (const x of new Set(idsIn(answer).filter((v) => !ours.has(v)))) this.db.prepare('INSERT OR IGNORE INTO world_ref (session_id, external_id, ref, subject) VALUES (?,?,?,?)').run(id, x, ref, a.subject);
-    return { tool: fit.tool, args, answer };
+    const now = this.engine.sessions.get(id)!.virtual_ms;
+    return { tool: fit.tool, args, answer, at: new Date(now).toISOString(), prices: this.engine.prices.versions(id, now) };
+  }
+
+  /**
+   * Does the world's own record show what we just wrote? If not, this counts as unknown, so the write is repeated under the
+   * same key, and after a few times the owner is told. A record that cannot be read proves nothing: then the world's yes stands.
+   */
+  private async readBack(id: string, idemKey: string, a: Action, fit: Fit, schema: Json, args: Json): Promise<void> {
+    const check = this.needs(id).checks[a.kind];
+    if (!check || !this.matches(id)?.[check.need]?.fits.length) return;
+    const at = (fact: string): string | undefined => Object.entries(fit.args).find(([, f]) => f === fact)?.[0];
+    const sent = (fact: string): unknown => { const p = at(fact); return p === undefined ? undefined : args[p]; };
+    const wrong = (v: unknown): string | null => {
+      const by = check.by && sent(check.by);
+      const about = objectsIn(v, (o) => Object.values(o).some((x) => x === by));
+      // Found by nothing we know, although the list is there: either it is empty, or it is about other people only.
+      if (by !== undefined && !about.length && !JSON.stringify(v ?? '').includes(String(by))) return `it has no ${String(by)}`;
+      for (const fact of check.same) {
+        const [p, want] = [at(fact), sent(fact)];
+        const found = p === undefined || want === undefined ? [] : objectsIn(about.length ? about : v, (o) => p in o).map((o) => o[p]);
+        if (!found.length || found.includes(want)) continue;
+        // The world may have moved a stage on by itself.
+        const order = fact === 'stage' ? ((schema.properties as Record<string, Json>)[p!]?.enum as unknown[] | undefined) ?? [] : [];
+        if (found.some((x) => order.indexOf(x) > order.indexOf(want))) continue;
+        return `it says ${p} ${String(found[0])}, not ${String(want)}`;
+      }
+      return null;
+    };
+    let why: string | null = null;
+    for (let n = 1; n <= CRM_TRIES; n++) {
+      if (n > 1) await this.pause(this.o.retryMs ?? CRM_WAIT_MS);
+      try {
+        why = wrong(await this.look(id, check.need, { order_id: sent('order_id'), lead: sent('lead') }));
+      } catch (e) {
+        if (!/not.?found|unknown.order|no such/i.test(text(e))) return this.log('record not read back', { run: id, kind: a.kind, error: text(e) });
+        why = text(e);
+      }
+      if (!why) return;
+    }
+    this.log('record does not show it', { run: id, kind: a.kind, why });
+    const error = `the world said yes, but its record does not show it: ${why}`;
+    throw (this.engine.outbox.byKey(id, idemKey)?.attempts ?? 0) >= WRITE_TRIES ? new Refused(error) : new Error(error);
   }
 
   private ordered(id: string, subject: string): boolean {
@@ -605,7 +667,7 @@ export class World {
       key: idemKey,
       person_id: this.personId(id, p), name: p?.name, company: p?.company ?? undefined, email: a.to ?? p?.email ?? undefined,
       lead: c?.lead_id ?? this.personId(id, p),
-      channel: a.kind === 'send_mail' ? c?.channel_id ?? ourMailChannel(ours)?.id : a.kind === 'publish_post' ? ourPostChannel(ours)?.id : run?.channel ?? undefined,
+      channel: a.kind === 'send_mail' ? c?.channel_id ?? ourMailChannel(ours)?.id : a.kind === 'publish_post' ? ourPostChannel(ours, this.money.get(id), String(b.body ?? '').length)?.id : run?.channel ?? undefined,
       evidence: a.claims, content: { subject: b.subject, text: b.body, body: b.body },
       order_id: order(idemKey), start_week: b.start_week, approval_id: this.approvalOf(id, idemKey), min_price: b.min_price, min_size: b.min_size,
       title: b.subject ?? (asked && asked.kind === 'place_order' && !takes('body') ? order(String(b.action_key)) : asked ? `Approve ${asked.kind.replaceAll('_', ' ')} for ${p?.name ?? asked.subject}?` : b.question ? 'A question for you' : a.kind === 'book_call' ? `Call with ${p?.name ?? a.subject}` : undefined),

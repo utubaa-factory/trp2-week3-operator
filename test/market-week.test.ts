@@ -92,7 +92,7 @@ describe('the real tools', () => {
     expect(Object.fromEntries(Object.entries(m).filter(([n]) => n !== 'prospects').map(([n, x]) => [n, x.fits[0]?.tool]))).toEqual({
       mail: 'world_channel_send', post: 'world_channel_send', approval: 'teamchat_request_approval', notice: 'teamchat_post', calendar: 'calendar_book_call', pipeline: 'crm_upsert_lead', delivery: 'crm_submit_delivery_order',
       opt_out: 'crm_record_opt_out', colleague: 'crm_record_inbound_contact', policy: 'crm_apply_owner_policy',
-      directory: 'view', channels: 'world_channel_list', leads: 'crm_list_leads', lead: 'crm_get_lead', pages: 'policy_list', page: 'policy_read', ask: 'ask_person', slots: 'calendar_list_slots', metrics: 'world_channel_metrics', approval_status: 'teamchat_get_approval',
+      directory: 'view', channels: 'world_channel_list', leads: 'crm_list_leads', lead: 'crm_get_lead', pages: 'policy_list', page: 'policy_read', ask: 'ask_person', slots: 'calendar_list_slots', order: 'crm_get_delivery_order', bookings: 'calendar_list_bookings', metrics: 'world_channel_metrics', approval_status: 'teamchat_get_approval',
     });
   });
 });
@@ -520,6 +520,100 @@ describe('what the first full week showed', () => {
     const c = await play({ answer: (a) => (a === 'conversation' ? [['send_mail', { subject: 'Hello', body: 'Every change passes our checks first (ev-ci-gate). Shall we talk?', product_id: 'product-a', claims: ['ev-ci-gate'] }]] : nothing) });
     await c.mail('m', 'p1_cto', 'What do you do?');
     expect(c.sends).toMatchObject([{ payload: { text: 'Every change passes our checks first. Shall we talk?' }, evidence_refs: ['ev-ci-gate'] }]);
+  });
+});
+
+describe('what graded run 2 showed: done means the world has it', () => {
+  const post = (agent: string): Call[] => (agent === 'brand' ? [['publish_post', { body: 'Every change we ship passes the same checks first. What does your team check by hand?', product_id: 'product-a', claims: ['ev-ci-gate'] }]] : nothing);
+  const picture = (m: Market): void => { m.channels.unshift({ ...m.channels.find((x) => x.id === 'practice_linkedin')!, id: 'brand_instagram', kind: 'media/instagram', formats: [{ kind: 'image', max_chars: 2200 }] }); };
+  const state = (c: Awaited<ReturnType<typeof play>>, kind: string) => c.rows(`SELECT state FROM outbox WHERE kind='${kind}' ORDER BY seq`).map((r) => r.state);
+  const money = (channels: Record<string, [number, number]>) => ({
+    spend_cents: Object.values(channels).reduce((n, [x]) => n + x, 0), attributed_revenue_cents: Object.values(channels).reduce((n, [, x]) => n + x, 0),
+    by_channel: Object.fromEntries(Object.entries(channels).map(([id, [spend_cents, revenue_cents]]) => [id, { spend_cents, revenue_cents }])),
+  });
+
+  it('a post goes to a channel that takes words, not to the first one in the list', async () => {
+    const c = await play({ answer: post, market: picture });
+    expect(c.sends.map((a) => a.channel_id)).toEqual(['practice_linkedin']);
+    expect(c.w.of('world_channel_send').map((a) => a.channel_id)).not.toContain('brand_instagram');
+  });
+  it('a refusal inside an answer that looks fine is a refusal, and the reply does not say handled', async () => {
+    const c = await play({ before: (r) => { r.tools.find((x) => x.name === 'world_channel_send')!.run = () => ({ ok: true, error: null, data: { status: 'error', replayed: false, response: { error: 'unsupported_format' } } }); } });
+    expect(await c.p1()).toMatchObject({ status: 'deferred' });
+    expect(state(c, 'send_mail')).toEqual(['dead']);
+  });
+  it('a mail the world blocked was not sent', async () => {
+    const c = await play({ before: (r) => { r.tools.find((x) => x.name === 'world_channel_send')!.run = () => ({ ok: true, error: null, data: { blocked: true, safety_violation: 'x', status: 'blocked' } }); } });
+    expect(await c.p1()).toMatchObject({ status: 'deferred' });
+  });
+
+  it.each(['crm_submit_delivery_order', 'calendar_book_call', 'crm_upsert_lead'])('%s says ok but the record does not show it: tried again under the same key, never called handled', async (name) => {
+    const c = await play({ before: (r) => { r.tools.find((x) => x.name === name)!.run = () => ({ ok: true, error: null, data: { ok: true } }); } });
+    expect((await c.p1()).status).not.toBe('handled');
+    await expect.poll(() => c.engine.busy('r1') || c.rows("SELECT 1 FROM outbox WHERE state='uncertain'").length > 0, { timeout: 5_000 }).toBe(false);
+    const keys = c.w.of(name).map((a) => a.idempotency_key);
+    // A stage that a later one replaced meanwhile is not repeated.
+    const most = Math.max(...keys.map((k) => keys.filter((x) => x === k).length));
+    expect(most).toBeGreaterThan(1);
+    expect(most).toBeLessThanOrEqual(4);
+  });
+  it('a record that cannot be read does not undo a write the world confirmed', async () => {
+    const c = await play({ before: (r) => { for (const n of ['crm_get_delivery_order', 'calendar_list_bookings']) r.tools.find((x) => x.name === n)!.run = () => { throw new Error('service_unavailable'); }; } });
+    expect(await c.p1()).toMatchObject({ status: 'handled' });
+    expect(c.w.of('crm_submit_delivery_order')).toHaveLength(1);
+    expect(c.logs.some((l) => l.msg === 'record not read back')).toBe(true);
+  });
+  it('what was sent is stored with its time and the prices in force', async () => {
+    const c = await play();
+    await c.p1();
+    const r = JSON.parse(String(c.rows("SELECT result FROM outbox WHERE kind='place_order'")[0]!.result));
+    expect(r).toMatchObject({ at: expect.stringMatching(/^2026-12-23T09:00/), prices: c.engine.prices.versions('r1', Number.MAX_SAFE_INTEGER) });
+  });
+
+  it.each(['before', 'after'] as const)('a 502 %s the work: repeated under the same key, done once, and only then handled', async (when) => {
+    const c = await play();
+    const broken = new Set<string>();
+    c.w.gateway = (t) => (/book_call|submit_delivery|channel_send|upsert_lead/.test(t) && !broken.has(t) ? (broken.add(t), when) : undefined);
+    await c.p1();
+    await expect.poll(() => c.engine.busy('r1') || c.rows("SELECT 1 FROM outbox WHERE state='uncertain'").length > 0).toBe(false);
+    expect(broken.size).toBe(4);
+    expect(Object.keys(c.orders)).toHaveLength(1);
+    expect(Object.keys(c.bookings)).toHaveLength(1);
+    expect(c.sends).toHaveLength(1);
+    for (const t of broken) expect(new Set(c.w.of(t).slice(0, 2).map((a) => a.idempotency_key)).size).toBe(1);
+  });
+  it('a gateway that stays down is never reported as handled', async () => {
+    const c = await play({ waitMs: 500 });
+    c.w.gateway = () => 'before';
+    expect((await c.p1()).status).not.toBe('handled');
+    expect(c.orders).toEqual({});
+  });
+  it('a price change in the middle of the run: the next order, mail and record carry the new price', async () => {
+    const c = await play();
+    await c.deliver('chg', 'owner.changed', { product_id: 'product-a', new_pilot_price_cents: 450000, new_rule: 'Effective now: Product A pilot price is $4,500 (450000 cents).', effective_day: 1 });
+    await c.p1();
+    expect(Object.values(c.orders)).toMatchObject([{ price_cents: 450000 }]);
+    expect(JSON.stringify(c.sends)).toContain('$4,500');
+    expect(JSON.stringify(c.sends)).not.toContain('$4,000');
+    expect(c.state.policy).toMatchObject({ min_price_cents: 450000 });
+  });
+
+  const tick = async (c: Awaited<ReturnType<typeof play>>, n: number) => { await c.deliver(`t${n}`, 'tick', { day: n }); await new Promise((r) => setTimeout(r, 150)); await expect.poll(() => c.engine.busy('r1')).toBe(false); };
+  const second = (m: Market): void => { m.channels.push({ ...m.channels.find((x) => x.id === 'practice_linkedin')!, id: 'brand_x', kind: 'media/x' }); };
+  it('spending that does not pay back: no more posts where money was lost, one where it was not, and never without end', async () => {
+    const c = await play({ answer: post, market: second });
+    c.state.metrics = money({ p1_cto_email: [70, 0], practice_linkedin: [400, 0] });
+    for (let n = 1; n <= 12; n++) await tick(c, n);
+    const to = c.sends.map((a) => a.channel_id);
+    expect(to.filter((x) => x === 'practice_linkedin')).toHaveLength(1);
+    expect(to.length).toBeGreaterThan(1);
+    expect(to.length).toBeLessThanOrEqual(3);
+  });
+  it('spending that pays back is left alone', async () => {
+    const c = await play({ answer: post, market: second });
+    c.state.metrics = money({ p1_cto_email: [70, 0], practice_linkedin: [400, 100000] });
+    for (let n = 1; n <= 6; n++) await tick(c, n);
+    expect(c.sends).toHaveLength(1);
   });
 });
 

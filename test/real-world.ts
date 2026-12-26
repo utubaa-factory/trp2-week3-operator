@@ -5,7 +5,7 @@ import type { FakeTool } from './fake-world.ts';
 type Args = Record<string, any>;
 const read = (f: string) => JSON.parse(readFileSync(join(import.meta.dirname, 'samples', 'world', f), 'utf8'));
 type Listed = { name: string; description: string; input_schema: FakeTool['inputSchema'] };
-export type Channel = { id: string; owner: string; kind: string; mode: string; handle: string; direction: string };
+export type Channel = { id: string; owner: string; kind: string; mode: string; handle: string; direction: string; formats?: { kind: string; max_chars: number }[] };
 export type Market = {
   leads: { lead_id: string; company: string; size: number; stage: string }[];
   personas: { id: string; display_name: string; role: string; suggested_questions: string[] }[];
@@ -21,7 +21,7 @@ export function realWorld(change: (m: Market) => void = () => {}) {
   change(m);
   const state = {
     outage: 0, optedOut: new Set<string>(), leads: Object.fromEntries(m.leads.map((l) => [l.lead_id, { ...l, reason: m.lead_reasons[l.lead_id] ?? '' }])) as Record<string, Args>,
-    sends: [] as Args[], bookings: {} as Record<string, Args>, orders: {} as Record<string, Args>, approvals: {} as Record<string, Args>, posts: [] as Args[], asked: [] as Args[], policy: null as Args | null, colleagues: [] as Args[],
+    sends: [] as Args[], bookings: {} as Record<string, Args>, orders: {} as Record<string, Args>, approvals: {} as Record<string, Args>, posts: [] as Args[], asked: [] as Args[], policy: null as Args | null, metrics: null as Args | null, colleagues: [] as Args[],
     say: (_who: string, _question: string): string | Promise<string> => 'I do not know anything about that.',
   };
   const first = new Map<string, unknown>();
@@ -35,9 +35,14 @@ export function realWorld(change: (m: Market) => void = () => {}) {
       const c = m.channels.find((x) => x.id === a.channel_id);
       if (!c) throw new Error('channel_unknown');
       if (state.optedOut.has(c.owner.replace('person:', ''))) throw new Error('recipient_opted_out');
+      // Graded run 2: refused inside an answer that says ok on the outside.
+      const kinds = c.formats?.map((f) => f.kind);
+      if (kinds && !kinds.includes('text')) return { status: 'error', replayed: false, response: { error: 'unsupported_format', message: `format 'text' not supported on ${c.kind}; use ${JSON.stringify(kinds)}` } };
       state.sends.push(a);
       return { message_id: `m-${state.sends.length}`, channel_id: c.id };
     },
+    world_channel_metrics: () => state.metrics ?? {},
+    crm_get_delivery_order: (a) => { if (!state.orders[a.order_id]) throw new Error('order_not_found'); return { order_id: a.order_id, order: state.orders[a.order_id] }; },
     crm_list_leads: () => ({ leads: m.leads }),
     crm_get_lead: (a) => ({ lead_id: a.lead_id, lead: state.leads[a.lead_id] }),
     crm_upsert_lead: (a) => { Object.assign(state.leads[a.lead_id]!, { stage: a.stage, reason: a.reason }); return { lead_id: a.lead_id, stage: a.stage }; },
