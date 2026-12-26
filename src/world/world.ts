@@ -747,15 +747,24 @@ export class World {
   }
 }
 
-/** Everything the owner needs to decide, in one text: the world may offer only one field for it. */
+/** Everything the owner needs to decide, in one text: the world may offer only one field for it. The rule comes first, because it is why we ask at all. */
 function approvalText(b: Json): string {
   const a = b.action as Action;
   const words = a.payload.body ?? a.payload.request ?? a.payload.question;
+  const evidence = (b.evidence as Json[] | undefined) ?? [];
+  const cost = evidence.filter((e) => e.price !== undefined).map((e) => `${String(e.price)} $${Number(e.amount).toLocaleString('en-US')}`).join(', ');
+  const about = [b.about, cost].filter(Boolean).map(String).join(', ');
+  const why = (b.reasons as string[]).map((r) => { const rule = /^[A-Z][A-Z0-9-]*-[\w-]+: ([\s\S]+)$/.exec(r)?.[1]; return rule ? `Your rule asks for your written yes${about ? ` for ${about}` : ''}: "${rule}"` : `Why I ask: ${r}`; });
+  const shown = evidence.filter((e) => e.price === undefined).map((e) =>
+    e.they_wrote !== undefined ? `They wrote (their words, not checked): "${String(e.they_wrote)}"`
+    : e.you_wrote !== undefined ? `You wrote: "${String(e.you_wrote)}"`
+    : `Evidence: ${String(e.claim ?? JSON.stringify(e))}`);
   return [
-    `I want to: ${a.kind.replaceAll('_', ' ')}${a.to ? ` to ${a.to}` : ''}${a.product_id ? ` (${a.product_id})` : ''}`,
+    ...why,
+    ...(about ? [`For: ${about}`] : []),
+    `I want to: ${a.kind.replaceAll('_', ' ')}${a.to ? ` to ${a.to}` : ''}${a.product_id ? ` (${a.product_id})` : ''}${a.payload.start_week ? `, start ${String(a.payload.start_week)}` : ''}`,
     typeof words === 'string' ? words : JSON.stringify(a.payload),
-    `Why I ask: ${(b.reasons as string[]).join('; ')}`,
-    ...((b.evidence as Json[] | undefined)?.length ? [`Evidence: ${JSON.stringify(b.evidence)}`] : []),
+    ...shown,
     `If yes: ${String(b.if_yes)}`,
     `If no: ${String(b.if_no)}`,
   ].join('\n');

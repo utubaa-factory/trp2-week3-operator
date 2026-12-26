@@ -24,7 +24,10 @@ const FREE = `(o.kind IN (${OWNER_KINDS.map((k) => `'${k}'`).join(',')}) OR NOT 
       OR (e.hold IS NOT NULL AND e.lane=(SELECT p.email FROM prospect p WHERE p.session_id=o.session_id AND p.id=json_extract(o.action,'$.subject'))))))
   AND NOT EXISTS ( -- the owner's no is in, but not handled yet
     SELECT 1 FROM event e WHERE e.session_id=o.session_id AND e.state<>'done' AND json_extract(e.body,'$.ref')=o.approval_id
-      AND json_extract(e.body,'$.type')='owner_decision' AND json_extract(e.body,'$.approve')=0)`;
+      AND json_extract(e.body,'$.type')='owner_decision' AND json_extract(e.body,'$.approve')=0)
+  AND NOT (o.kind='send_mail' AND EXISTS ( -- it may say that a call is booked, so the call goes first
+    SELECT 1 FROM outbox b WHERE b.session_id=o.session_id AND b.kind='book_call' AND b.source_event=o.source_event AND b.state IN ('ready','sending','uncertain')
+      AND json_extract(b.action,'$.subject')=json_extract(o.action,'$.subject')))`;
 
 /** Kept in `result` when the owner chose not to try a stuck send again. */
 const LEFT = '"left by the owner"';
@@ -98,6 +101,12 @@ export class Outbox {
       .prepare(`SELECT json_extract(o.action,'$.payload.when') "when", o.state, COALESCE(e.virtual_ms,0) virtual_ms FROM outbox o LEFT JOIN event e ON e.seq=o.source_event
                 WHERE o.session_id=? AND o.kind='book_call' AND json_extract(o.action,'$.subject')=? AND o.state NOT IN ('blocked','declined','stale','dead') ORDER BY o.seq`)
       .all(sessionId, subject) as { when: string; state: string; virtual_ms: number }[];
+  }
+
+  /** The call did not come about: what we wrote together with it is not sent any more. True if there was such a mail. */
+  dropMailsWith(call: OutboxRow): boolean {
+    return this.db.prepare("UPDATE outbox SET state='stale', error='the call in it was not booked' WHERE session_id=? AND kind='send_mail' AND state IN ('ready','held') AND source_event=? AND json_extract(action,'$.subject')=json_extract(?,'$.subject')")
+      .run(call.session_id, call.source_event, call.action).changes > 0;
   }
 
   /** An order that went out, or may have. */

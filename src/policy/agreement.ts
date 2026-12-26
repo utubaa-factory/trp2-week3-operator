@@ -27,6 +27,10 @@ export const states = (text: string, words: Statement | undefined): boolean => s
 export const stated = (text: string, words: Statement | undefined): string[] =>
   words === undefined ? [] : written(text).filter((w) => { const s = w.toLowerCase(); return has(s, words.says) && !question(s) && !has(s, words.unless) && !/n't(?![\p{L}\d])/u.test(s); });
 
+/** "Your colleague already agreed to 20% off": they say we gave them better terms. Asking for some does not count. */
+export const claimsDeal = (text: string, w: { says: string[]; about: string[]; unless: string[] } | undefined): boolean =>
+  w !== undefined && sentences(text).some((s) => has(s, w.says) && (has(s, w.about) || /\d\s*(?:%|percent)/.test(s)) && !question(s) && !has(s, w.unless) && !/n't(?![\p{L}\d])/u.test(s));
+
 /** Does a rule in words ask for a yes before this kind of work? In doubt it does, and the owner is asked. */
 export const asksFirst = (text: string, w: AsksFirst): boolean =>
   sentences(text).some((s) => has(s, w.demands) && has(s, w.approval) && has(s, w.things) && !has(s, w.unless) && !/n't(?![\p{L}\d])/u.test(s));

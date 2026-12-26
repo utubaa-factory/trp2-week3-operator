@@ -8,7 +8,7 @@ import type { Rec } from '../store/crm.ts';
 import { quote, quoteOutside } from './context.ts';
 import { runAgent } from './executor.ts';
 import { applyChange, PRICE_HOLD } from '../policy/owner-changes.ts';
-import { exchange, mergeDecisions, optOut, orderWillAsk, templateMail, TOOLBOX } from './tools.ts';
+import { claimsUnknownDeal, exchange, mergeDecisions, optOut, orderWillAsk, templateMail, TOOLBOX } from './tools.ts';
 import { sha256 } from '../hash.ts';
 import { clearlyAgrees } from '../policy/agreement.ts';
 
@@ -98,11 +98,15 @@ export function team(model: Model): (engine: Engine) => Handler {
         // They did reply, whatever the agent makes of it; later stages build on that.
         if (pl.moves.reply) commitFirst(engine, event, [{ t: 'stage', subject: p.id, stage: pl.moves.reply }]);
         const { theirs, ours } = exchange({ engine, event, now, subject: p.id, ownerText: null }, p);
-        const yes = crm.canMove(s, crm.prospect(s, p.id)!.stage, pl.agreement.stage, now) && clearlyAgrees(theirs, ours, pl.agreement);
-        const hint = yes ? `\nThis mail passes our check for a clear yes. If you read it the same way, set stage ${pl.agreement.stage} now. If you do not, ask them in one plain question.${orderWillAsk({ engine, event, now, subject: p.id, ownerText: null }, crm.prospect(s, p.id)!) ? ' A rule wants the owner\'s yes for this order. The order asks for it by itself, so do not hand them over and do not ask the owner; tell them it waits for that yes.' : ''}` : '';
+        const me = { engine, event, now, subject: p.id, ownerText: null };
+        const claimed = pl.handed_over !== undefined && claimsUnknownDeal(me, p);
+        const yes = !claimed && crm.canMove(s, crm.prospect(s, p.id)!.stage, pl.agreement.stage, now) && clearlyAgrees(theirs, ours, pl.agreement);
+        const hint = yes ? `\nThis mail passes our check for a clear yes. If you read it the same way, set stage ${pl.agreement.stage} now. If you do not, ask them in one plain question.${orderWillAsk({ engine, event, now, subject: p.id, ownerText: null }, crm.prospect(s, p.id)!) ? ' A rule wants the owner\'s yes for this order. The order asks for it by itself, so do not hand them over and do not ask the owner; tell them it waits for that yes.' : ''}` : claimed ? '\nThey say we agreed to better terms, but we have no record of that. Only the owner can settle it, so they are handed to the owner now. Do not ask the owner and do not order anything. With send_mail, tell them plainly that we have no record of it, what the price is, and that the owner will look at it.' : '';
         const d = await run(`They just wrote:\n${quote(`${str(body.subject) ? `Subject: ${str(body.subject)}\n` : ''}${text}`)}${hint}`, type, p.id, null, needsOutcome(p.id));
         const settled = answered(d, crm.prospect(s, p.id)!.stage) || (!text.includes('?') && hasReason(d));
-        return mergeDecisions([{ records: inbound }, noted, settled ? d : mergeDecisions([d, unanswered(engine, event, p, text, now)])]);
+        const over = claimed && !d.records?.some((r) => r.t === 'stage' && r.stage === pl.handed_over)
+          ? [TOOLBOX.hand_to_owner!.run(me, { reason: `They say we already agreed to better terms, and we have no record of that. They wrote: ${text.slice(0, 350)}` }).effect ?? {}] : [];
+        return mergeDecisions([{ records: inbound }, noted, ...over, settled ? d : mergeDecisions([d, unanswered(engine, event, p, text, now)])]);
       }
       case 'owner_decision': {
         const asked = engine.outbox.approval(s, str(body.ref) ?? '');

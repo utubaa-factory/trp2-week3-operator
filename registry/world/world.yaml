@@ -220,7 +220,14 @@ run:
   # While all channels together cost more than they bring, another post is tried where no money was lost.
   posts_max: 3
   posts_apart_days: 3
-  owner: { honor_old_quotes: false, follow_up: { after_hours: [] } }
+  owner:
+    honor_old_quotes: false
+    follow_up: { after_hours: [] }
+    # "Your colleague already agreed to 20% off": only the owner can say whether that is true.
+    claimed_deal:
+      says: [agreed, already approved, promised, has approved, have approved, approved us, was approved, offered us, offered me, told us, told me, confirmed]
+      about: [discount, discounted, lower price, special price, better price, reduced price, free pilot]
+      unless: [if, would, could, whether, no discount, not, internally, unless]
   # Practice run 2: "I only decide exceptions in this channel. An order at the price in force does not need my approval unless
   # one of my rules asks for it." The gate still waits when a page, a person or a later message asks for a yes (asks_first).
   tiers: { RULE-001: never, RULE-002: never, RULE-003: act_and_tell, RULE-010: act_and_tell }

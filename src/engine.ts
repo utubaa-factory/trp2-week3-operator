@@ -293,7 +293,7 @@ export class Engine {
     } catch (e) {
       if (e instanceof NotSent) this.tryLater(c.row, text(e));
       else if (e instanceof Refused) this.giveUp(c.row, text(e));
-      else if (e instanceof NoTool) this.outbox.dead(c.row.seq, text(e));
+      else if (e instanceof NoTool) tx(this.db, () => { this.outbox.dead(c.row.seq, text(e)); this.callFailed(c.row); });
       else tx(this.db, () => { this.outbox.uncertain(c.row, text(e), this.now()); this.unsettled(c.row, text(e)); });
       this.o.log?.('send failed', { seq: c.row.seq, service: c.service, attempt: c.row.attempts, error: text(e) });
     }
@@ -316,9 +316,17 @@ export class Engine {
     else this.askAboutSend(row, error, true);
   }
 
+  /** They must not read that a call is booked when it is not, and still need an answer. Call inside a transaction. */
+  private callFailed(row: OutboxRow): void {
+    if (row.kind !== 'book_call' || !this.outbox.dropMailsWith(row) || this.events.has(row.session_id, `internal/slot-gone/${row.idem_key}`)) return;
+    const a = JSON.parse(row.action) as Action;
+    this.events.put(row.session_id, `call-failed/${row.idem_key}`, { type: 'owner_answer', prospect_id: a.subject, text: `The call at ${String(a.payload.when)} is not booked, and the owner was told. Your mail about it was not sent. Answer their last mail again, and do not say that a call is booked.` }, null, { origin: 'internal' });
+  }
+
   /** Nobody else would notice a stuck send. A question about a question would go out the same broken way, so those are only logged. */
   private askAboutSend(row: OutboxRow, error: string, maybeDone: boolean): void {
     if (OWNER_KINDS.includes(row.kind)) return;
+    this.callFailed(row);
     const a = JSON.parse(row.action) as Action;
     const name = this.crm.prospect(row.session_id, a.subject)?.name ?? a.subject;
     const what = String(a.payload.body ?? a.payload.request ?? a.payload.when ?? JSON.stringify(a.payload)).slice(0, 500);

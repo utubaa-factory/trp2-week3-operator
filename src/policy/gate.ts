@@ -87,6 +87,12 @@ function test(c: Condition, facts: Facts): boolean {
   }
 }
 
+/** The company size as the list of leads gave it (world.ts writes it there). */
+export const listedSize = (notes: string | null | undefined): number | undefined => {
+  const n = /\bCompany size: (\d+)\./.exec(notes ?? '')?.[1];
+  return n === undefined ? undefined : Number(n);
+};
+
 /** Decides an action's tier from the registry versions in force now. No model is involved. */
 export class Gate {
   readonly prices: Prices;
@@ -155,8 +161,7 @@ export class Gate {
   /** As the list of leads gave it, not as they or an agent say it is. */
   private companySize(sessionId: string, subject: string): number | undefined {
     const p = this.db.prepare('SELECT notes FROM prospect WHERE session_id=? AND id=?').get(sessionId, subject) as { notes: string | null } | undefined;
-    const n = /\bCompany size: (\d+)\./.exec(p?.notes ?? '')?.[1];
-    return n === undefined ? undefined : Number(n);
+    return listedSize(p?.notes);
   }
 
   /** The rule in words that wants the owner's yes before this, if there is one. */
@@ -235,7 +240,7 @@ export class Gate {
     }
     // Rules the owner or their people gave us in words. They can arrive in the middle of a run, so they are read each time.
     const asks = this.asksFor(sessionId, action, nowMs, answering);
-    if (asks) verdicts.push({ tier: 'wait_for_owner', reason: `${asks.id}: ${asks.text.slice(0, 200)}` });
+    if (asks) verdicts.push({ tier: 'wait_for_owner', reason: `${asks.id}: ${asks.text.slice(0, 600)}` });
     const channel = def.channels && products.find((p) => p.id === action.product_id)?.body.delivery_channel;
     const service = channel ? (def.channels![channel] ?? null) : def.service;
     if (!service) verdicts.push({ tier: 'never', reason: `nothing carries out orders over the channel ${channel}` });

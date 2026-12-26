@@ -4,7 +4,7 @@ import { amountsIn, crossesLimit, type ActionInput } from '../policy/gate.ts';
 import { moneyIn } from '../policy/money.ts';
 import { placeholdersIn, render } from '../policy/prices.ts';
 import { applyChange, isClear, type ProductChange } from '../policy/owner-changes.ts';
-import { clearlyAgrees } from '../policy/agreement.ts';
+import { claimsDeal, clearlyAgrees } from '../policy/agreement.ts';
 import { fill, personal, templateId, type ListedTemplate } from '../policy/templates.ts';
 import type { Prospect } from '../store/crm.ts';
 import { Rule, Tier, TIERS, type Template } from '../registry/schemas.ts';
@@ -45,6 +45,13 @@ export function exchange(ctx: RunContext, p: Prospect): { theirs: string; ours: 
   const ours = thread.slice(0, Math.max(at, 0)).findLast((m) => m.from === 'us' && ['done', 'sending', 'uncertain'].includes(m.state));
   return { theirs: reading ? String(ctx.event.body.body ?? '') : (thread[at]?.body ?? ''), ours: ours?.body ?? null };
 }
+/** Do they say in this mail that we agreed to better terms, while nothing we sent them offers any? */
+export function claimsUnknownDeal(ctx: RunContext, p: Prospect): boolean {
+  if (ctx.event.body.type !== 'mail_received') return false;
+  const { theirs } = exchange(ctx, p);
+  return claimsDeal(theirs, ctx.engine.crm.owner(ctx.event.session_id, ctx.now).claimed_deal)
+    && !ctx.engine.crm.thread(ctx.event.session_id, p.id).some((m) => m.from === 'us' && m.state === 'done' && crossesLimit(m.body, ['discount', '% off', 'percent off']) !== undefined);
+}
 /**
  * Did they just say yes to an order that a rule holds for the owner's yes? Then the order itself asks, in writing and with
  * the price. Not when they also want something we do not offer: that is a decision about more than the order.
@@ -53,6 +60,7 @@ export function orderWillAsk(ctx: RunContext, p: Prospect): boolean {
   const s = ctx.event.session_id;
   const { agreement } = pipeline(ctx);
   if (ctx.event.body.type !== 'mail_received' || !ctx.engine.crm.canMove(s, p.stage, agreement.stage, ctx.now)) return false;
+  if (claimsUnknownDeal(ctx, p)) return false;
   const { theirs, ours } = exchange(ctx, p);
   const active = ctx.engine.registry.current(s, 'products', ctx.now).filter((x) => x.body.status === 'active');
   if (!clearlyAgrees(theirs, ours, agreement) || crossesLimit(theirs, active.flatMap((x) => x.body.limits.flatMap((l) => l.terms)))) return false;
@@ -299,6 +307,7 @@ export const TOOLBOX: Record<string, Tool> = {
       if (i.stage && !pl.set_by_agents.includes(i.stage)) return refuse(`you may set only these stages: ${pl.set_by_agents.join(', ')}`);
       if (i.stage && i.stage !== p.stage && !ctx.engine.crm.canMove(ctx.event.session_id, p.stage, i.stage, ctx.now)) return refuse(`a prospect at ${p.stage} cannot move to ${i.stage}`);
       if (i.stage === pl.agreement.stage) {
+        if (claimsUnknownDeal(ctx, p)) return refuse('they agree to terms we never gave, so there is nothing to order; the owner gets them');
         const { theirs, ours } = exchange(ctx, p);
         if (!clearlyAgrees(theirs, ours, pl.agreement)) return refuse(`their last mail does not clearly say to start, so the stage stays ${p.stage}. Answer what they wrote, and ask them in one plain question whether to start the pilot. If they have already answered that, use ask_owner`);
       }
