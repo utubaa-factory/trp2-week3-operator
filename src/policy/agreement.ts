@@ -35,6 +35,14 @@ export const claimsDeal = (text: string, w: { says: string[]; about: string[]; u
 export const asksFirst = (text: string, w: AsksFirst): boolean =>
   sentences(text).some((s) => has(s, w.demands) && has(s, w.approval) && has(s, w.things) && !has(s, w.unless) && !/n't(?![\p{L}\d])/u.test(s));
 
+/** Do they want a call? They name one or a time, or say yes to our offer of one. Reading about a product is not a wish to talk. */
+export function wantsCall(theirs: string, ourLast: string | null, w: Statement | undefined, yes: string[]): boolean {
+  if (!w) return true;
+  const meant = sentences(theirs).filter((s) => !has(s, w.unless) && !/n't(?![\p{L}\d])/u.test(s));
+  if (meant.some((s) => has(s, w.says) || /\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*[ap]\.?m\b/.test(s))) return true;
+  return ourLast !== null && sentences(ourLast).some((s) => question(s) && has(s, w.says)) && meant.some((s) => starts(s, yes));
+}
+
 /** "companies under 10 people": the size below which a rule in words applies; undefined if it is for everyone. */
 export const sizeLimit = (text: string): number | undefined => {
   const n = /\b(?:under|below|fewer than|less than|smaller than)\s+(\d+)\s*(?:-\s*)?(?:people|persons?|employees|engineers|staff|seats)\b/i.exec(plain(text))?.[1];

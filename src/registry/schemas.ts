@@ -66,6 +66,7 @@ export const Owner = z
         from: z.record(z.array(z.string())),
         agreement: Agreement,
         start_news: Statement.optional(),
+        call_request: Statement.optional(),
       })
       .strict()
       .refine((p) => [...p.closed, p.opted_out, ...(p.handed_over ? [p.handed_over] : []), p.agreement.stage, ...Object.values(p.moves), ...Object.values(p.order_status), ...p.set_by_agents, ...Object.keys(p.from), ...Object.values(p.from).flat()].every((s) => p.stages.includes(s)), 'every named stage must be in stages'),

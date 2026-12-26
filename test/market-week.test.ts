@@ -751,6 +751,43 @@ describe('what graded run 2 got wrong with people', () => {
   });
 });
 
+describe('what graded run 4 got wrong: a call nobody asked for, then a second one', () => {
+  const calm = (c: Awaited<ReturnType<typeof play>>) => expect.poll(() => c.engine.busy('r1'), { timeout: 5_000 }).toBe(false);
+  const book = (when: string): Call => ['book_call', { when, about: 'An overview' }];
+  const learn = 'Hi! I saw your demo and want to learn about Verified Change Delivery for our internal dev tools. Please reply only to me.';
+  const offer: Call[] = [book('p-d3-1000'), ['send_mail', { subject: 'Hello', body: 'It checks every change before it is merged. Would a short call help?', product_id: 'product-a' }]];
+
+  it('who only wants to learn more gets an answer, not a call; after their yes to our offer there is one', async () => {
+    const c = await play({ answer: (a) => (a === 'conversation' ? offer : nothing) });
+    await c.mail('m1', 'p1_cto', learn); await calm(c);
+    expect(c.bookings).toEqual({});
+    expect(c.sends).toHaveLength(1);
+    await c.mail('m2', 'p1_cto', 'Yes, that would help.'); await calm(c);
+    expect(Object.keys(c.bookings)).toEqual(['p-d3-1000']);
+  });
+  it.each(['Can we grab a calendar slot for a 20-minute technical overview?', 'Does Thursday at 14:00 suit you?', 'Happy to meet next week.'])('"%s" asks for a call', async (words) => {
+    const c = await play({ answer: (a) => (a === 'conversation' ? [book('p-d3-1000')] : nothing) });
+    await c.mail('m', 'p1_cto', words); await calm(c);
+    expect(Object.keys(c.bookings)).toEqual(['p-d3-1000']);
+  });
+  it('one person has one call: another time is not booked on top of it', async () => {
+    let n = 0;
+    const c = await play({ answer: (a) => (a === 'conversation' ? [book(slots[n++ === 0 ? 0 : 1]!)] : nothing) });
+    const slots = c.engine.crm.openSlots('r1')!;
+    expect(slots.length).toBeGreaterThan(1);
+    await c.mail('m1', 'p1_cto', 'Can we have a call?'); await calm(c);
+    await c.mail('m2', 'p1_cto', 'Can we grab a calendar slot for the overview?'); await calm(c);
+    expect(Object.keys(c.bookings)).toEqual([slots[0]]);
+  });
+  it('an order never carries a price that was not filled in', async () => {
+    const c = await play({ answer: (a, t) => (a === 'pilot' && /pilot_agreed/.test(t) ? [['place_order', { product_id: 'product-a', request: 'A pilot from week 2 at {{price:pilot}}, not {{price:none}}.', start_week: 'week-2' }]] : usual(a, t)) });
+    await c.p1(); await calm(c);
+    const [order] = Object.values(c.orders);
+    expect(order!.request_text).toContain('$4,000');
+    expect(JSON.stringify(order)).not.toContain('{{');
+  });
+});
+
 describe('people are named only by the ids of this run', () => {
   const question = 'May we invoice monthly?';
   const asks = (agent: string, t: string): Call[] => (agent === 'conversation' && /They just wrote/.test(t) ? [['ask_owner', { question }]] : nothing);

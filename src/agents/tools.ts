@@ -2,9 +2,9 @@ import { z } from 'zod';
 import type { Decision, Engine } from '../engine.ts';
 import { amountsIn, crossesLimit, type ActionInput } from '../policy/gate.ts';
 import { moneyIn } from '../policy/money.ts';
-import { placeholdersIn, render } from '../policy/prices.ts';
+import { placeholdersIn, render, withoutPrices } from '../policy/prices.ts';
 import { applyChange, isClear, type ProductChange } from '../policy/owner-changes.ts';
-import { claimsDeal, clearlyAgrees } from '../policy/agreement.ts';
+import { claimsDeal, clearlyAgrees, wantsCall } from '../policy/agreement.ts';
 import { fill, personal, templateId, type ListedTemplate } from '../policy/templates.ts';
 import type { Prospect } from '../store/crm.ts';
 import { Rule, Tier, TIERS, type Template } from '../registry/schemas.ts';
@@ -277,6 +277,11 @@ export const TOOLBOX: Record<string, Tool> = {
       // A weekday means the coming one, so the same words a week later are a new call.
       const known = booked.find((c) => sameTime(c.when) === sameTime(i.when) && ctx.now - c.virtual_ms < WEEK);
       if (known) return { ok: true, message: `already booked: ${known.when}` };
+      const other = booked.find((c) => ctx.now - c.virtual_ms < WEEK);
+      if (other) return refuse(`a call with them is already booked: ${other.when}. Answer with that time. If they need another one, use hand_to_owner, who can move it`);
+      const { theirs, ours } = exchange(ctx, p);
+      const pl = pipeline(ctx);
+      if (!wantsCall(theirs, ours, pl.call_request, pl.agreement.yes)) return refuse('they did not ask for a call. Answer what they wrote with send_mail; you may offer them one there');
       return act(ctx, { kind: 'book_call', subject: p.id, step: ctx.event.event_key, to: p.email ?? undefined, payload: { ...i, when: slot ?? i.when } });
     },
   }),
@@ -291,7 +296,7 @@ export const TOOLBOX: Record<string, Tool> = {
       const theirs = ctx.engine.crm.thread(ctx.event.session_id, p.id).filter((m) => m.from === 'them').map((m) => m.body);
       const start_week = i.start_week ?? weekIn(theirs) ?? nextWeek(ctx);
       // The step has no event in it: one order per customer and product, however often this runs.
-      return act(ctx, { kind: 'place_order', subject: p.id, step: `order/${i.product_id}`, product_id: i.product_id, quotes, payload: { request: i.request, price_id: i.price_id ?? quotes[0]?.price_id, start_week, company: p.company, their_words: theirs.at(-1) ?? null, prices: quotes.map((q) => ({ id: q.price_id, amount: q.amount, terms: q.terms })) } });
+      return act(ctx, { kind: 'place_order', subject: p.id, step: `order/${i.product_id}`, product_id: i.product_id, quotes, payload: { request: withoutPrices(render(i.request, quotes)), price_id: i.price_id ?? quotes[0]?.price_id, start_week, company: p.company, their_words: theirs.at(-1) ?? null, prices: quotes.map((q) => ({ id: q.price_id, amount: q.amount, terms: q.terms })) } });
     },
   }),
   update_prospect: def({

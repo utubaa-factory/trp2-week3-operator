@@ -43,6 +43,10 @@ pipeline:
     yes: ["yes", yep, yeah, sure, ok, okay, agreed, we agree, i agree, deal, confirmed, absolutely, of course, please do, do it, go ahead, go for it, let's do it]
     # A short yes in a mail that also wants to talk is not an order yet.
     first: [talk, call, meet, meeting, discuss]
+  # A call is booked only for someone who wants one: they name a call or a time, or say yes to our offer of one.
+  call_request:
+    says: [call, a call, meet, meeting, slot, calendar, chat, talk, speak, schedule, monday, tuesday, wednesday, thursday, friday]
+    unless: [no, not, never, without]
   # Mails that say an order is running wait for news from outside that it is (RULE-016).
   start_news:
     says: [pilot has started, pilot started, pilot is started, started your pilot, started the pilot, confirmed the pilot, pilot has begun, pilot is confirmed, pilot is under way, pilot is underway, pilot is running, pilot is live, placed your order, placed the order, initiated your order, initiated the order, initiated the pilot, order is placed, order has been placed, order is confirmed]
